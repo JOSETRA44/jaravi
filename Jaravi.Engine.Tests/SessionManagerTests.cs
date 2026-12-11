@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jaravi.Engine.Tests;
 
-/// <summary>End-to-end engine tests against real cmd.exe processes.</summary>
+/// <summary>End-to-end engine tests against real child processes (cmd.exe on Windows, sh elsewhere).</summary>
 public class SessionManagerTests : IAsyncLifetime
 {
     private static readonly TimeSpan AwaitTimeout = TimeSpan.FromSeconds(30);
@@ -46,12 +46,12 @@ public class SessionManagerTests : IAsyncLifetime
 
     private static List<AgentProfile> Profiles() =>
     [
-        new() { Id = "echo", Command = "cmd.exe", Args = ["/c", "echo {task}"] },
-        new() { Id = "fail", Command = "cmd.exe", Args = ["/c", "exit 3"] },
-        new() { Id = "sleep", Command = "cmd.exe", Args = ["/c", "ping -n 60 127.0.0.1 > NUL"] },
-        new() { Id = "flood", Command = "cmd.exe", Args = ["/c", "for /L %i in (1,1,500) do @echo line %i"] },
+        TestCommands.Echo(),
+        TestCommands.Fail(),
+        TestCommands.Sleep(60),
+        TestCommands.Flood(500),
         // sort reads stdin until EOF — mirrors one-shot AI CLIs (opencode run, claude -p)
-        new() { Id = "stdin-reader", Command = "cmd.exe", Args = ["/c", "sort"], CloseStdin = true },
+        TestCommands.StdinReader(),
     ];
 
     private SpawnRequest Request(string profile, string task = "hello", int timeoutSec = 60) =>
@@ -61,7 +61,12 @@ public class SessionManagerTests : IAsyncLifetime
     public async Task Spawn_await_summary_happy_path()
     {
         var snapshot = await _manager.SpawnAsync(Request("echo", task: "hola-jaravi"));
-        Assert.Equal(SessionState.Running, snapshot.State);
+        // Spawn reports the state at the moment it returns. The process was
+        // started (it has a pid and was neither queued nor rejected), but an echo
+        // under /bin/sh can already have exited by then, so Completed is as
+        // correct as Running; demanding Running made the test a race.
+        Assert.True(snapshot.State is SessionState.Running or SessionState.Completed,
+            $"expected a started session, got {snapshot.State}");
         Assert.NotNull(snapshot.Pid);
 
         var result = await _manager.AwaitSessionAsync(snapshot.SessionId, AwaitTimeout);
@@ -74,7 +79,7 @@ public class SessionManagerTests : IAsyncLifetime
         Assert.Contains(summary.TailLines, l => l.Contains("hola-jaravi"));
     }
 
-    [Fact]
+    [WindowsFact] // the truncation it guards against is a cmd.exe rule
     public async Task A_multiline_task_on_a_cmd_profile_is_flagged_rather_than_silently_truncated()
     {
         // cmd.exe stops reading its command line at the first newline, so the run
@@ -115,7 +120,9 @@ public class SessionManagerTests : IAsyncLifetime
     [Fact]
     public async Task Scope_gate_rejects_workdir_outside_allowed_roots()
     {
-        var request = new SpawnRequest { ProfileId = "echo", Task = "x", Workdir = @"C:\Windows" };
+        // An existing directory that is not under the allowed root, on any OS.
+        var outside = Path.GetDirectoryName(_root)!;
+        var request = new SpawnRequest { ProfileId = "echo", Task = "x", Workdir = outside };
         await Assert.ThrowsAsync<ScopeGateException>(() => _manager.SpawnAsync(request));
     }
 

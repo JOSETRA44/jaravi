@@ -22,7 +22,7 @@ public class ResourceContentTests
         using var doc = JsonDocument.Parse(Build().Agents());
 
         var ids = doc.RootElement.EnumerateArray().Select(e => e.GetProperty("id").GetString()).ToArray();
-        Assert.Equal(["opencode", "codex"], ids);
+        Assert.Equal(new string?[] { "opencode", "codex" }, ids);
 
         // io is projected as a lowercase string, not the enum's numeric value —
         // an agent reading `"io": 0` would have no idea what that means.

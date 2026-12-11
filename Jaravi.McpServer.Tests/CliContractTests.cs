@@ -1,6 +1,7 @@
 using Jaravi.Core;
 using Jaravi.Core.Models;
 using Jaravi.McpServer.Cli;
+using Jaravi.Engine.Tests;
 
 namespace Jaravi.McpServer.Tests;
 
@@ -201,14 +202,16 @@ public class CliDispatchTests
 
 public class InstanceMatchingTests
 {
-    [Fact]
+    // Drive-letter literals only mean something on Windows; the portable cases
+    // below pin the same rules with paths that are real on the running OS.
+    [WindowsFact]
     public void A_root_covers_itself_and_its_descendants()
     {
         Assert.True(JaraviClientFactory.Covers(@"C:\src\app", @"C:\src\app"));
         Assert.True(JaraviClientFactory.Covers(@"C:\src\app", @"C:\src\app\sub\dir"));
     }
 
-    [Fact]
+    [WindowsFact]
     public void A_root_does_not_cover_a_sibling_that_merely_shares_a_prefix()
     {
         // Plain string prefixing would attach a session in "application" to the
@@ -216,13 +219,40 @@ public class InstanceMatchingTests
         Assert.False(JaraviClientFactory.Covers(@"C:\src\app", @"C:\src\application"));
     }
 
-    [Fact]
+    [WindowsFact]
     public void A_trailing_separator_on_the_root_changes_nothing() =>
         Assert.True(JaraviClientFactory.Covers(@"C:\src\app\", @"C:\src\app\sub"));
 
-    [Fact]
+    [WindowsFact]
     public void An_unrelated_path_is_not_covered() =>
         Assert.False(JaraviClientFactory.Covers(@"C:\src\app", @"D:\other"));
+
+    [WindowsFact]
+    public void Drive_letter_case_does_not_matter_on_windows() =>
+        Assert.True(JaraviClientFactory.Covers(@"c:\SRC\App", @"C:\src\app\sub"));
+
+    private static readonly string Base = Path.Combine(Path.GetTempPath(), "jaravi-covers");
+
+    [Fact]
+    public void Portable_a_root_covers_itself_its_descendants_and_ignores_a_trailing_separator()
+    {
+        var app = Path.Combine(Base, "app");
+        Assert.True(JaraviClientFactory.Covers(app, app));
+        Assert.True(JaraviClientFactory.Covers(app, Path.Combine(app, "sub", "dir")));
+        Assert.True(JaraviClientFactory.Covers(app + Path.DirectorySeparatorChar, Path.Combine(app, "sub")));
+    }
+
+    [Fact]
+    public void Portable_a_sibling_sharing_a_prefix_or_an_unrelated_path_is_not_covered()
+    {
+        var app = Path.Combine(Base, "app");
+        Assert.False(JaraviClientFactory.Covers(app, Path.Combine(Base, "application")));
+        Assert.False(JaraviClientFactory.Covers(app, Path.Combine(Base, "other")));
+    }
+
+    [Fact]
+    public void An_empty_registry_entry_covers_nothing() =>
+        Assert.False(JaraviClientFactory.Covers("", Path.Combine(Base, "app")));
 }
 
 public class PathProbeTests

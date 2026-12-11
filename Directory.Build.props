@@ -1,0 +1,24 @@
+<Project>
+  <!-- Repo-wide build rules. Each one is enforced by restore/build itself, so
+       local builds, ci.yml and publish.yml all obey it without extra steps. -->
+
+  <PropertyGroup>
+    <!-- Audit transitive packages too, not only direct ones. With the SDK
+         defaults these net8.0 projects built with zero warnings while carrying
+         a SQLite and a System.Text.Json with high-severity advisories inside
+         the published tool: "dotnet list package" with the vulnerable and
+         include-transitive options listed them; the build never did. -->
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <!-- High (NU1903) and critical (NU1904) advisories fail the restore, so a
+         vulnerable dependency cannot reach main or a release unnoticed.
+         Low/moderate stay visible as warnings. -->
+    <WarningsAsErrors>$(WarningsAsErrors);NU1903;NU1904</WarningsAsErrors>
+
+    <!-- packages.lock.json records the exact resolved graph, transitive
+         packages and content hashes included. CI restores with locked mode
+         and fails if the graph drifted from what was reviewed. After changing
+         a PackageReference, run `dotnet restore` and commit the lock files. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+</Project>

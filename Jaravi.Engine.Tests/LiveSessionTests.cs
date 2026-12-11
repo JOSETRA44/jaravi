@@ -115,7 +115,7 @@ public class LiveSessionTests : IAsyncLifetime
     [Fact]
     public async Task One_shot_sessions_report_that_live_delivery_is_impossible()
     {
-        var registry = new JsonAgentRegistry([new AgentProfile { Id = "echo", Command = "cmd.exe", Args = ["/c", "echo {task}"] }]);
+        var registry = new JsonAgentRegistry([TestCommands.Echo()]);
         var options = new EngineOptions { AllowedRoots = [_root], WatchdogIntervalMs = 200 };
         await using var manager = new SessionManager(registry, new PipeProcessFactory(), new RingBufferLogStore(options),
             new ChannelEventBus(), options, NullLogger<SessionManager>.Instance);
@@ -126,7 +126,7 @@ public class LiveSessionTests : IAsyncLifetime
     [Fact]
     public async Task Asking_for_live_mode_on_a_profile_without_a_live_runtime_fails_with_a_stated_cause()
     {
-        var registry = new JsonAgentRegistry([new AgentProfile { Id = "echo", Command = "cmd.exe", Args = ["/c", "echo {task}"] }]);
+        var registry = new JsonAgentRegistry([TestCommands.Echo()]);
         var options = new EngineOptions { AllowedRoots = [_root] };
         await using var manager = new SessionManager(registry, new PipeProcessFactory(), new RingBufferLogStore(options),
             new ChannelEventBus(), options, NullLogger<SessionManager>.Instance);
