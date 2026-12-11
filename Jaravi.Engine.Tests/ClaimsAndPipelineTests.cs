@@ -8,14 +8,25 @@ namespace Jaravi.Engine.Tests;
 
 public class ClaimRegistryTests
 {
-    private const string Root = @"C:\work\repo";
+    // Claims are only normalized, never touched on disk, so the root need not exist.
+    private static readonly string Root = Path.Combine(Path.GetTempPath(), "work", "repo");
 
     [Fact]
     public void Overlapping_roots_conflict()
     {
         var registry = new ClaimRegistry();
         Assert.Null(registry.TryAcquire("a", Root, ["src/Auth/**"]));
-        var conflict = registry.TryAcquire("b", Root, [@"src\Auth\Jwt\*.cs"]);
+        var conflict = registry.TryAcquire("b", Root, ["src/Auth/Jwt/*.cs"]);
+        Assert.NotNull(conflict);
+        Assert.Equal("a", conflict.HolderSessionId);
+    }
+
+    [WindowsFact] // backslash is a directory separator only on Windows
+    public void A_claim_written_with_backslashes_overlaps_the_same_path_written_with_slashes()
+    {
+        var registry = new ClaimRegistry();
+        Assert.Null(registry.TryAcquire("a", @"C:\work\repo", ["src/Auth/**"]));
+        var conflict = registry.TryAcquire("b", @"C:\work\repo", [@"src\Auth\Jwt\*.cs"]);
         Assert.NotNull(conflict);
         Assert.Equal("a", conflict.HolderSessionId);
     }
@@ -80,7 +91,7 @@ public class QueuedStateMachineTests
     public void Queued_is_not_terminal() => Assert.False(SessionState.Queued.IsTerminal());
 }
 
-/// <summary>E2E: claims, queueing and pipelines against real cmd.exe processes.</summary>
+/// <summary>E2E: claims, queueing and pipelines against real child processes.</summary>
 public class ClaimsAndPipelineE2ETests : IAsyncLifetime
 {
     private static readonly TimeSpan AwaitTimeout = TimeSpan.FromSeconds(30);
@@ -119,8 +130,8 @@ public class ClaimsAndPipelineE2ETests : IAsyncLifetime
         _manager = new SessionManager(
             new JsonAgentRegistry(
             [
-                new() { Id = "echo", Command = "cmd.exe", Args = ["/c", "echo {task}"] },
-                new() { Id = "sleep", Command = "cmd.exe", Args = ["/c", "ping -n 4 127.0.0.1 > NUL"] },
+                TestCommands.Echo(),
+                TestCommands.Sleep(4),
             ]),
             _factory,
             _logStore,

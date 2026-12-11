@@ -3,6 +3,9 @@
   <a href="https://www.nuget.org/packages/Jaravi.McpServer">
     <img src="https://img.shields.io/nuget/v/Jaravi.McpServer?style=flat-square&logo=nuget&logoColor=white" alt="NuGet">
   </a>
+  <a href="https://github.com/JOSETRA44/jaravi/actions/workflows/ci.yml">
+    <img src="https://github.com/JOSETRA44/jaravi/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI">
+  </a>
   <img src="https://img.shields.io/badge/.NET-8-512BD4?style=flat-square&logo=dotnet&logoColor=white" alt=".NET 8">
   <img src="https://img.shields.io/badge/MCP-Server-2563EB?style=flat-square" alt="MCP Server">
   <a href="https://github.com/JOSETRA44/jaravi/blob/main/LICENSE">
@@ -13,14 +16,39 @@
   </a>
 </p>
 
-# Jaravi
+# Jaravi: agentes de código como subagentes, con solo el resumen de vuelta
 
-**Orquestación determinista de sub-agentes CLI.** Jaravi ejecuta Codex, Claude
-Code, OpenCode, Gemini, Qwen o Copilot como sub-agentes en tu máquina y devuelve
-un resumen acotado. El output crudo —decenas de miles de líneas— muere dentro del
-motor...
+Jaravi es una herramienta de línea de comandos y un servidor MCP, escrita en
+C#/.NET, que lanza agentes de código (Claude Code, Codex, OpenCode, Gemini CLI,
+Qwen Code, GitHub Copilot CLI y otros) como subagentes en tu máquina. Cuando
+terminan, te devuelve un resumen corto de cada ejecución (código de salida,
+duración, errores y últimas líneas) en lugar de toda su salida.
 
-Servidor MCP y CLI en un solo binario · .NET 8 · MIT · v0.11.0
+**Para quién es:** para quien ya trabaja con un agente de código y quiere que
+ese agente reparta tareas entre otros agentes (auditar, migrar, revisar,
+trabajar en paralelo) sin llenar su ventana de contexto con la salida completa
+de cada uno. También se puede usar directamente desde la terminal.
+
+**Instalación** (necesita el SDK de .NET 8 o posterior, que trae `dotnet tool`):
+
+```bash
+dotnet tool install -g Jaravi.McpServer   # instala el comando jaravi-mcp
+jaravi-mcp install                        # lo registra en tus clientes MCP y crea el alias jaravi
+jaravi run --agent codex --task "audita src/ y lista los fallos"
+```
+
+**Plataformas:** está pensado y probado sobre todo en Windows. El CI compila y
+ejecuta los tests en Windows y en Linux en cada cambio, pero varios perfiles de fábrica de
+`agents.json` asumen Windows (`cmd.exe`, rutas con `\`), así que en Linux o
+macOS hay que ajustar esos perfiles.
+
+**In English:** Jaravi is a .NET command-line tool and MCP server that runs
+coding agents (Claude Code, Codex, OpenCode, Gemini CLI, Qwen Code, GitHub
+Copilot CLI) as sub-agents and hands back a short summary of each run instead
+of its full output, so the orchestrating agent keeps its context window small.
+Install it with `dotnet tool install -g Jaravi.McpServer`.
+
+Creado por **José Gabriel Huanaco Muñoz** ([@JOSETRA44](https://github.com/JOSETRA44)) · Licencia MIT
 
 📖 **[Documentación completa](https://josetra44.github.io/jaravi/)** — conceptos,
 referencia del CLI y de las tools, API REST y notas de ingeniería.
@@ -305,8 +333,8 @@ Control Center ──  WS /ws/events + REST /api     ──►         │
 | `Jaravi.Engine` | El motor: procesos (pipe I/O), SessionManager, event bus, ring buffer, ClaimRegistry, Scope Gate, sanitizador ANSI. |
 | `Jaravi.McpServer` | Host headless: tools MCP, recursos, prompts, **CLI de shell**, WebSocket de telemetría, REST y el Control Center embebido. |
 | `Jaravi.Dashboard` | GUI WPF (MVVM) observadora; solo consume HTTP y WebSocket. |
-| `Jaravi.Engine.Tests` | xUnit: 82 tests del motor, incluido E2E contra procesos reales. |
-| `Jaravi.McpServer.Tests` | xUnit: 133 tests de contrato sobre la superficie publicada y sobre el CLI. |
+| `Jaravi.Engine.Tests` | xUnit: tests del motor, incluidos E2E contra procesos reales. |
+| `Jaravi.McpServer.Tests` | xUnit: tests de contrato sobre la superficie publicada y sobre el CLI. |
 
 ## Modos de operación
 
@@ -412,11 +440,26 @@ concurrentes, una por repositorio.
 ## Desarrollo
 
 ```bash
-dotnet build                                   # la solución entera
-dotnet test                                    # 215 tests
+dotnet build jaravi.sln                        # la solución entera (en Windows)
+dotnet test Jaravi.Engine.Tests                # motor
+dotnet test Jaravi.McpServer.Tests             # servidor MCP y CLI
 dotnet run --project Jaravi.McpServer          # modo HTTP: /mcp y Control Center en :5210
-dotnet run --project Jaravi.Dashboard          # GUI observadora
+dotnet run --project Jaravi.Dashboard          # GUI observadora (WPF, solo Windows)
 ```
+
+En Linux y macOS, compila y prueba los dos proyectos de tests en vez de la
+solución: el Dashboard es WPF y solo compila para Windows. Los tests que
+dependen de `cmd.exe` o de rutas con letra de unidad salen como *skipped* fuera
+de Windows; el resto usa `/bin/sh` como proceso hijo.
+
+**Integración continua.** [`ci.yml`](.github/workflows/ci.yml) corre en cada
+push y pull request: en Windows compila la solución entera y ejecuta todos los
+tests; en Linux ejecuta las mismas suites y además empaqueta la herramienta, la
+instala y la arranca. Las restauraciones usan los `packages.lock.json`
+(`--locked-mode`), y `Directory.Build.props` hace que una vulnerabilidad alta o
+crítica en cualquier dependencia, directa o transitiva, rompa el build. Si
+cambias un `PackageReference`, ejecuta `dotnet restore` y commitea los lock
+files.
 
 El sitio público (`docs/`) se construye aparte; ver `docs/site/README.md`.
 

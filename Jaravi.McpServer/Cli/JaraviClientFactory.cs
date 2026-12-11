@@ -70,13 +70,14 @@ public static class JaraviClientFactory
     /// <summary>True when <paramref name="root"/> is <paramref name="path"/> or an ancestor of it.</summary>
     internal static bool Covers(string root, string path)
     {
-        var normalizedRoot = SafeFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        if (normalizedRoot.Length == 0) return false;
-
-        // Segment-aware: "C:\src\app" must not be considered an ancestor of
-        // "C:\src\application" just because the string happens to prefix it.
-        return path.Equals(normalizedRoot, StringComparison.OrdinalIgnoreCase)
-            || path.StartsWith(normalizedRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        // Same rule as the Scope Gate (segment-aware, platform case rules), so
+        // the CLI never attaches to an instance whose gate would refuse the path.
+        // A registry entry with an unusable path simply covers nothing.
+        if (string.IsNullOrWhiteSpace(root) || string.IsNullOrWhiteSpace(path)) return false;
+        try { return PathScope.IsSameOrUnder(root, path); }
+        catch (ArgumentException) { return false; }
+        catch (NotSupportedException) { return false; }
+        catch (PathTooLongException) { return false; }
     }
 
     private static string SafeFullPath(string path)

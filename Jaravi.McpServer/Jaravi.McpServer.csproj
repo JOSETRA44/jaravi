@@ -15,9 +15,9 @@
     <ToolCommandName>jaravi-mcp</ToolCommandName>
     <PackageId>Jaravi.McpServer</PackageId>
     <Version>0.12.0</Version>
-    <Authors>Jaravi</Authors>
-    <Description>Jaravi MCP server: deterministic orchestration of external CLI sub-agents (OpenCode, Claude Code, Copilot…) with context-collapse protection. MCP over stdio or HTTP + WebSocket telemetry for the Jaravi Dashboard.</Description>
-    <PackageTags>mcp;agents;orchestration;cli</PackageTags>
+    <Authors>José Gabriel Huanaco Muñoz</Authors>
+    <Description>Runs coding agents (Claude Code, Codex, OpenCode, Gemini CLI, Qwen Code, GitHub Copilot CLI) as sub-agents and returns a short summary of each run instead of its full output. MCP server (stdio or HTTP) and command-line tool in one .NET global tool.</Description>
+    <PackageTags>mcp;mcp-server;model-context-protocol;ai-agents;coding-agents;subagents;agent-orchestration;claude-code;codex;cli;dotnet-tool</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/JOSETRA44/jaravi</PackageProjectUrl>
     <RepositoryUrl>https://github.com/JOSETRA44/jaravi</RepositoryUrl>
@@ -73,6 +73,11 @@
   <ItemGroup>
     <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.0.0-preview.1" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="10.2.3" />
+    <!-- Security floor, not a feature dependency: the MCP SDK's AI abstractions
+         pull System.Text.Json 10.0.6 into this net8.0 tool, and 10.0.0–10.0.15
+         are flagged by GHSA-jhxf-6qff-p2jg and GHSA-mr7c-36pq-2g89 (DoS).
+         Remove once the SDK itself depends on a patched version. -->
+    <PackageReference Include="System.Text.Json" Version="10.0.16" />
   </ItemGroup>
 
 </Project>

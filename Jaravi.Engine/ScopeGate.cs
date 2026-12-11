@@ -21,16 +21,14 @@ public sealed class ScopeGate(EngineOptions options)
         if (string.IsNullOrWhiteSpace(workdir))
             throw new ScopeGateException(workdir);
 
-        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workdir));
+        var full = PathScope.Normalize(workdir);
 
         IEnumerable<string> roots = string.IsNullOrWhiteSpace(callerRoot)
             ? options.AllowedRoots
             : options.AllowedRoots.Append(callerRoot);
         foreach (var root in roots)
         {
-            var fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
-            if (full.Equals(fullRoot, StringComparison.OrdinalIgnoreCase) ||
-                full.StartsWith(fullRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            if (PathScope.IsSameOrUnder(root, full))
             {
                 if (!Directory.Exists(full))
                     throw new ScopeGateException($"{workdir} (directory does not exist)");
