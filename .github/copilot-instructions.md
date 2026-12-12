@@ -47,7 +47,7 @@ Runtime flow:
 - **Preserve context-collapse guarantees**: output returned to agents/users must remain bounded (`MaxReadLines`, ring buffer, capped tails). Avoid new unbounded log/result paths.
 - **Stdout/stderr contract is strict**: in stdio mode, stdout is reserved for JSON-RPC frames; logs belong on stderr.
 - **Agent integrations are declarative**: add/update profiles in `Jaravi.McpServer\agents.json` and reload with `reload_agents`; do not hardcode new CLI behavior in engine code unless required by all profiles.
-- **One-shot CLI profiles should close stdin**: for CLIs that block waiting for EOF, use `closeStdin: true` and prefer direct binary/node entrypoint over `.cmd` shim wrappers that can corrupt multiline prompts.
+- **One-shot CLI profiles should close stdin**: for CLIs that block waiting for EOF, use `closeStdin: true`. On Windows prefer the direct binary/node entrypoint over `.cmd` shim wrappers that can corrupt multiline prompts; on Linux/macOS put the bare command name in the profile's `platforms.unix` entry (resolved at load by `ProfilePlatforms`).
 - **Prefer structured delegation input**: `SpawnRequest.Brief`/`TaskBrief` is the primary contract; free-text `task` is fallback.
 - **Claims and queueing are opt-in safety rails**: for potentially overlapping write scopes, pass `claims` and explicit `onConflict` (`queue` or `reject`) instead of ad-hoc collision handling.
 

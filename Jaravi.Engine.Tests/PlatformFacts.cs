@@ -27,3 +27,16 @@ public sealed class CaseSensitiveFileSystemFactAttribute : FactAttribute
             Skip = "Needs a case-sensitive file system (Linux).";
     }
 }
+
+/// <summary>
+/// A test whose subject only exists on Linux and macOS (XDG folders, POSIX
+/// launchers). Reported as skipped on Windows; the Linux CI job runs it.
+/// </summary>
+public sealed class UnixFactAttribute : FactAttribute
+{
+    public UnixFactAttribute()
+    {
+        if (OperatingSystem.IsWindows())
+            Skip = "Linux/macOS-only: the behavior under test does not exist on Windows.";
+    }
+}

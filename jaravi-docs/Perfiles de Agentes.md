@@ -38,6 +38,39 @@ Los subagentes que Jaravi puede lanzar se definen de forma **declarativa** en `a
 | `envAllowlist` | Variables que el llamador puede sobrescribir |
 | `closeStdin` | Cierra stdin al lanzar — crítico para CLIs one-shot |
 | `io` | `"pipe"` (actual) o `"pty"` (post-MVP, ConPTY) |
+| `platforms` | Opcional. Sustituye `command`, `args` y el `command`/`args` de `live` en un sistema concreto: claves `windows`, `linux`, `macos`, `unix` (Linux y macOS) |
+
+## Un perfil, varios sistemas
+
+La línea base (`command` + `args`) es la de Windows en los perfiles de fábrica.
+El bloque `platforms` dice qué cambia en otros sistemas; Jaravi aplica la clave
+más específica para el sistema en que corre (en una Mac, `macos` antes que
+`unix`) al cargar el fichero, antes de expandir los placeholders de ruta. Así
+`spawn`, `agents`, `doctor` y la detección de deriva ven el mismo comando.
+
+```jsonc
+{
+  "id": "gemini",
+  "command": "node",
+  "args": ["{npmRoot}\\@google\\gemini-cli\\bundle\\gemini.js", "-p", "{task}"],
+  "platforms": { "unix": { "command": "gemini", "args": ["-p", "{task}"],
+                           "live": { "args": ["--acp"] } } },
+  "unattendedArgs": ["--approval-mode", "yolo"]
+}
+```
+
+Los flags, el entorno y los timeouts se comparten: son del agente, no del
+sistema. Una clave desconocida hace fallar la carga con el nombre del perfil.
+Por qué en Linux/macOS basta el nombre: allí el lanzador que npm pone en el
+`PATH` es un enlace simbólico a un script con shebang, que recibe los argumentos
+tal cual (verificado con una tarea multilínea con comillas, `$HOME` y
+backticks). Además `{npmRoot}` es una suposición fuera de Windows: en la máquina
+de prueba `npm root -g` decía `/usr/lib/node_modules` y codex estaba instalado en
+`~/.local/lib/node_modules`.
+
+`jaravi doctor` marca `MISS` todo perfil que no puede arrancar y explica la
+causa: comando fuera del `PATH`, ruta inexistente o intérprete presente con el
+script ausente (el caso `node <entry.js>`, que antes pasaba por `ok`).
 
 ## Lección: closeStdin
 
@@ -48,7 +81,7 @@ Los CLIs one-shot como `opencode run`, `claude -p` y `copilot -p` leen de stdin 
 
 ## Perfiles incluidos
 
-- **echo-demo** — agente de demostración sin dependencias (cmd.exe)
+- **echo-demo** — agente de demostración sin dependencias (cmd.exe en Windows, `/bin/sh` en Linux/macOS)
 - **flood-demo** — estrés: 50 000 líneas para probar el ring buffer
 - **claude** — Claude Code headless con `-p`
 - **copilot** — GitHub Copilot CLI

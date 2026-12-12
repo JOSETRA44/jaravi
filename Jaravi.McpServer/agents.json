@@ -9,12 +9,19 @@
   //   {npmRoot} (global npm module dir), {home}, {appData}, {localAppData}.
   //   Never hardcode an absolute user path here: it makes every profile dead on
   //   arrival on anyone else's machine, which reads as "Jaravi is broken".
+  //   Per-OS launch lines: the top-level command/args are the Windows form (the
+  //   reference platform). "platforms" replaces command, args and live command/args
+  //   on other systems; keys are "windows", "linux", "macos" and "unix" (Linux and
+  //   macOS), most specific first. On Windows the npm .cmd shims mangle multi-line
+  //   briefs, hence "node <entry.js>"; on Linux/macOS the npm launcher is a symlink
+  //   that passes argv verbatim, so the bare command on PATH is the right choice.
   "agents": [
     {
       "id": "echo-demo",
       "description": "Dependency-free demo agent: echoes the task, streams a few lines and exits 0.",
       "command": "cmd.exe",
       "args": ["/c", "echo [echo-demo] task: {task} & echo working in {workdir} & ping -n 3 127.0.0.1 > NUL & echo done"],
+      "platforms": { "unix": { "command": "/bin/sh", "args": ["-c", "echo \"[echo-demo] task: $1\"; echo \"working in $2\"; sleep 2; echo done", "echo-demo", "{task}", "{workdir}"] } },
       "io": "pipe",
       "idleTimeoutSeconds": 30
     },
@@ -23,6 +30,7 @@
       "description": "Stress demo: emits 50000 lines to prove the boss agent's context can never be flooded.",
       "command": "cmd.exe",
       "args": ["/c", "for /L %i in (1,1,50000) do @echo flood line %i"],
+      "platforms": { "unix": { "command": "/bin/sh", "args": ["-c", "i=1; while [ $i -le 50000 ]; do echo flood line $i; i=$((i+1)); done"] } },
       "io": "pipe"
     },
     {
@@ -43,6 +51,7 @@
       "description": "GitHub Copilot CLI, non-interactive prompt mode. Invoked via node directly (the .cmd shim mangles multi-line briefs). --allow-all-tools is required for non-interactive runs.",
       "command": "node",
       "args": ["{npmRoot}\\@github\\copilot\\npm-loader.js", "-p", "{task}"],
+      "platforms": { "unix": { "command": "copilot", "args": ["-p", "{task}"], "live": { "args": ["--acp", "--additional-mcp-config", "@{mcpConfigFile}"] } } },
       "unattendedArgs": ["--allow-all-tools"],
       "env": { "CI": "true" },
       "envAllowlist": [],
@@ -56,6 +65,7 @@
       "description": "Antigravity CLI (agy) as a sub-agent in non-interactive print mode.",
       "command": "{localAppData}\\agy\\bin\\agy.exe",
       "args": ["--print", "{task}", "--print-timeout", "15m"],
+      "platforms": { "unix": { "command": "agy" } },
       "unattendedArgs": ["--dangerously-skip-permissions"],
       "env": { "CI": "true" },
       "envAllowlist": [],
@@ -69,6 +79,7 @@
       "description": "OpenAI Codex CLI as a sub-agent, non-interactive exec mode (#1 on Terminal-Bench 2.1 as of jul-2026). Invoked via node directly — the .cmd shim wraps cmd.exe and mangles multi-line briefs.",
       "command": "node",
       "args": ["{npmRoot}\\@openai\\codex\\bin\\codex.js", "exec", "{task}", "--skip-git-repo-check"],
+      "platforms": { "unix": { "command": "codex", "args": ["exec", "{task}", "--skip-git-repo-check"], "live": { "args": ["app-server"] } } },
       "unattendedArgs": ["--full-auto"],
       "env": {},
       "envAllowlist": [],
@@ -82,6 +93,7 @@
       "description": "OpenCode CLI as a sub-agent (direct binary — npm .cmd shims mangle multi-line args).",
       "command": "{npmRoot}\\opencode-ai\\bin\\opencode.exe",
       "args": ["run", "{task}"],
+      "platforms": { "unix": { "command": "opencode" } },
       "unattendedArgs": [],
       "env": { "CI": "true" },
       "envAllowlist": ["OPENCODE_MODEL"],
@@ -95,6 +107,7 @@
       "description": "Google Gemini CLI, non-interactive (-p) with auto-approve. Invoked via node directly.",
       "command": "node",
       "args": ["{npmRoot}\\@google\\gemini-cli\\bundle\\gemini.js", "-p", "{task}"],
+      "platforms": { "unix": { "command": "gemini", "args": ["-p", "{task}"], "live": { "args": ["--acp"] } } },
       "unattendedArgs": ["--approval-mode", "yolo"],
       "env": { "CI": "true" },
       "envAllowlist": ["GEMINI_MODEL"],
@@ -108,6 +121,7 @@
       "description": "Qwen Code CLI (Gemini-CLI fork), non-interactive (-p) with auto-approve. Invoked via node directly.",
       "command": "node",
       "args": ["{npmRoot}\\@qwen-code\\qwen-code\\cli-entry.js", "-p", "{task}"],
+      "platforms": { "unix": { "command": "qwen", "args": ["-p", "{task}"], "live": { "args": ["--acp"] } } },
       "unattendedArgs": ["--approval-mode", "yolo"],
       "env": { "CI": "true" },
       "envAllowlist": ["OPENAI_MODEL"],
@@ -121,6 +135,7 @@
       "description": "Deep Code CLI, non-interactive prompt mode (-p). Reads interoperable skills from ~/.agents/skills. Invoked via node directly.",
       "command": "node",
       "args": ["{npmRoot}\\@vegamo\\deepcode-cli\\dist\\cli.js", "-p", "{task}"],
+      "platforms": { "unix": { "command": "deepcode", "args": ["-p", "{task}"] } },
       "unattendedArgs": [],
       "env": { "CI": "true" },
       "envAllowlist": [],
@@ -133,6 +148,7 @@
       "description": "Mimo (mimocode) CLI, OpenCode-family fork. One-shot 'run' mode. Invoked via node on its bin entry.",
       "command": "node",
       "args": ["{npmRoot}\\@mimo-ai\\cli\\bin\\mimo", "run", "{task}"],
+      "platforms": { "unix": { "command": "mimo", "args": ["run", "{task}"] } },
       "unattendedArgs": [],
       "env": { "CI": "true" },
       "envAllowlist": ["MIMO_MODEL"],

@@ -22,20 +22,36 @@ no-interactivo. Esta es la matriz de los perfiles verificados en esta máquina
 | `deepcode` | Deep Code CLI | `node cli.js -p {task}` | 🔵 shape conocido |
 | `mimo` | Mimo (mimocode) | `node bin/mimo run {task}` | 🔵 shape conocido, fork de OpenCode |
 | `antigravity` | Antigravity (agy) | `agy.exe --print {task}` | ❌ no-op silencioso (sin autenticar) |
-| `echo-demo`, `flood-demo` | — | demos internos (cmd.exe) | ✅ pruebas |
+| `echo-demo`, `flood-demo` | — | demos internos (cmd.exe; `/bin/sh` en Linux/macOS) | ✅ pruebas |
 
 Leyenda: ✅ ejecutado end-to-end por Jaravi · ⚠️ perfil correcto, bloqueo
 externo · 🔵 misma familia de invocación probada, no ejecutado individualmente
 · ❌ inservible en esta máquina hasta configurar.
+
+La columna de invocación y los estados de arriba son los de **Windows**. En Linux
+y macOS cada perfil usa su entrada `platforms.unix` de `agents.json`: el nombre del
+comando que npm deja en el `PATH` (`codex exec {task}`, `gemini -p {task}`…),
+`agy` para Antigravity, `opencode` para OpenCode y `/bin/sh` para los demos.
+Verificado en Linux el 2026-12-12:
+
+| Perfil | Linux |
+|---|---|
+| `echo-demo`, `flood-demo` | ✅ ejecutados end-to-end, también desde el paquete NuGet instalado |
+| `claude`, `codex`, `antigravity` | 🔵 Jaravi resuelve y lanza el binario real desde el `PATH` (probado con `--version`/`--help`, sin tarea real para no gastar) |
+| `copilot`, `opencode`, `gemini`, `qwen`, `deepcode`, `mimo` | 🔵 nombre del binario comprobado en el registro npm (`npm view <paquete> bin`); no instalados en la máquina de prueba |
+
+macOS usa las mismas líneas que Linux; no se ha probado en una Mac.
 
 ## Patrón universal descubierto
 
 Todos los CLIs de agentes modernos comparten la misma anatomía, lo que hace a
 Jaravi genuinamente universal:
 
-1. **Node bajo el capó**: casi todos son paquetes npm. Invocar `node <entry.js>`
-   directamente evita el shim `.cmd` que pasa por `cmd.exe` y destroza briefs
-   multilínea. Ver [[Perfiles de Agentes]].
+1. **Node bajo el capó**: casi todos son paquetes npm. En Windows, invocar
+   `node <entry.js>` directamente evita el shim `.cmd` que pasa por `cmd.exe` y
+   destroza briefs multilínea. En Linux/macOS el lanzador de npm es un enlace a
+   un script con shebang que recibe argv intacto, así que basta el nombre del
+   comando. Ver [[Perfiles de Agentes]].
 2. **Modo one-shot con `-p`/`run`**: leen la tarea y salen. Requieren
    `closeStdin: true` o se cuelgan esperando EOF.
 3. **Auto-aprobación**: cada uno tiene su flag (`--yolo`/`--approval-mode yolo`

@@ -37,10 +37,12 @@ jaravi-mcp install                        # lo registra en tus clientes MCP y cr
 jaravi run --agent codex --task "audita src/ y lista los fallos"
 ```
 
-**Plataformas:** está pensado y probado sobre todo en Windows. El CI compila y
-ejecuta los tests en Windows y en Linux en cada cambio, pero varios perfiles de fábrica de
-`agents.json` asumen Windows (`cmd.exe`, rutas con `\`), así que en Linux o
-macOS hay que ajustar esos perfiles.
+**Plataformas:** Windows, Linux y macOS. Los perfiles de fábrica traen la línea
+de lanzamiento de cada sistema y Jaravi elige la que toca al cargar
+`agents.json`, así que no hay que editar nada para empezar. El CI compila y
+ejecuta los tests en Windows y en Linux en cada cambio. En macOS no hay CI: usa
+las mismas líneas que Linux, pero no se ha probado en una Mac. Detalles en
+[Diferencias por plataforma](#diferencias-por-plataforma).
 
 **In English:** Jaravi is a .NET command-line tool and MCP server that runs
 coding agents (Claude Code, Codex, OpenCode, Gemini CLI, Qwen Code, GitHub
@@ -240,6 +242,13 @@ fallado»*, y confundirlos es el malentendido más caro sobre este sistema. Aña
 `--json` a cualquier comando para salida parseable; el código de salida es el
 mismo en ambos formatos.
 
+Cancelar un comando (Ctrl+C, o SIGTERM/SIGHUP, que es lo que envía un agente
+padre al agotar su timeout) detiene también al sub-agente que lanzó en modo
+standalone y a todos sus procesos hijos, y sale con `1` y `jaravi: cancelled.`.
+Una segunda señal fuerza la salida inmediata. Si el comando estaba conectado a
+un servidor, la sesión sigue en el servidor: consúltala con `jaravi sessions` o
+detenla con `jaravi kill <id>`.
+
 ## Tools MCP
 
 Once tools de sesiones, todas anotadas: seis son de solo lectura y una sola es destructiva,
@@ -289,9 +298,57 @@ exactamente la parte que Jaravi existe para no delegar.
 [documentación](https://josetra44.github.io/jaravi/docs/agentes).
 
 **Patrón universal:** casi todo CLI de agente moderno es un paquete npm con modo
-one-shot (`-p` / `run`) y un flag de auto-aprobación. Invócalo vía
-`node <entry.js>` —no el shim `.cmd` de npm, que pasa por cmd.exe y destroza
-argumentos multilínea— con `closeStdin: true`.
+one-shot (`-p` / `run`) y un flag de auto-aprobación, y se lanza con
+`closeStdin: true`. Cómo se invoca depende del sistema:
+
+- **Windows:** vía `node <entry.js>`, no el shim `.cmd` de npm, que pasa por
+  cmd.exe y destroza los argumentos multilínea.
+- **Linux y macOS:** por su nombre (`codex`, `gemini`…), tal como npm lo deja
+  en el `PATH`. Allí el lanzador de npm es un enlace a un script con *shebang*
+  y recibe los argumentos tal cual, saltos de línea incluidos.
+
+### Diferencias por plataforma
+
+Cada perfil tiene una línea de lanzamiento base (`command` y `args`, que en los
+perfiles de fábrica es la de Windows) y, si hace falta, un bloque `platforms`
+con lo que cambia en otros sistemas:
+
+```jsonc
+{
+  "id": "codex",
+  "command": "node",
+  "args": ["{npmRoot}\\@openai\\codex\\bin\\codex.js", "exec", "{task}"],
+  "platforms": {
+    "unix": { "command": "codex", "args": ["exec", "{task}"],
+              "live": { "args": ["app-server"] } }
+  },
+  "unattendedArgs": ["--full-auto"]
+}
+```
+
+- Claves válidas: `windows`, `linux`, `macos` y `unix` (Linux y macOS). Gana la
+  más específica: en una Mac, `macos` antes que `unix`. Si ninguna encaja, se
+  usa la línea base.
+- Solo cambian `command`, `args` y el `command`/`args` del bloque `live`. Los
+  flags (`unattendedArgs`), el entorno y los timeouts son del agente, no del
+  sistema, y se comparten.
+- Una clave mal escrita (`"linx"`) hace fallar la carga con un mensaje que nombra
+  el perfil, en vez de ignorarse sin avisar.
+- Para ajustar un perfil a tu máquina, edita su entrada para tu sistema en tu
+  `agents.json` (ver [Configuración](#configuración)) y llama a `reload_agents`
+  o vuelve a ejecutar el comando.
+
+Qué hacen los perfiles de fábrica en Linux y macOS: los dos demos usan
+`/bin/sh`; `antigravity` usa `agy` y `opencode` usa `opencode`; el resto, el
+nombre del comando que instala su paquete npm. `claude` es igual en los tres
+sistemas.
+
+`jaravi doctor` dice qué perfiles pueden arrancar en esta máquina. Para cada uno
+que no puede, explica por qué: el comando no está en el `PATH`, la ruta no
+existe, o el intérprete (`node`) está pero el script que ejecutaría no. También
+dice qué `agents.json` está en uso. Si tu copia se creó con una versión anterior
+y sus perfiles difieren de los de fábrica, `doctor` lo detecta y propone
+`jaravi-mcp install --refresh-agents`, que guarda tu fichero como `.bak`.
 
 ### Añadir uno nuevo
 
@@ -312,7 +369,9 @@ Una entrada declarativa en `agents.json`, sin tocar código:
 Luego `reload_agents` lo activa en vivo — sin reiniciar el servidor, que en modo
 stdio mataría la conexión del agente jefe. Un fichero mal formado se rechaza y el
 catálogo activo sobrevive intacto. Los placeholders de ruta se expanden al cargar,
-así que el registro es portable entre máquinas.
+así que el registro es portable entre máquinas. Si el CLI se lanza distinto en
+Linux o macOS, añade un bloque `platforms` (ver
+[Diferencias por plataforma](#diferencias-por-plataforma)).
 
 ## Arquitectura
 
@@ -413,7 +472,7 @@ las tuyas: acotadas al workdir que pasaste, y revisables después.
 ## Configuración
 
 ```text
-%APPDATA%\jaravi\        (Windows)      ~/.config/jaravi/   (Linux y macOS)
+%APPDATA%\jaravi\        (Windows)      ~/.config/jaravi/   (Linux y macOS; $XDG_CONFIG_HOME/jaravi si está definido)
   ├── agents.json        perfiles de sub-agente
   ├── appsettings.json   límites del motor y Scope Gate
   └── instances/<pid>.json
@@ -432,6 +491,11 @@ las tuyas: acotadas al workdir que pasaste, y revisables después.
 | `JARAVI_URL` | Dirección a la que bindear. Gana a `ASPNETCORE_URLS` y a `Urls` |
 | `JARAVI_AGENTS` | Ruta a un `agents.json` concreto |
 | `JARAVI_NPM_ROOT` | Fija la raíz global de npm y evita sondearla (útil donde npm es lento) |
+
+En Linux y macOS la carpeta se crea aunque `~/.config` no exista todavía (una
+cuenta nueva de macOS no lo tiene). Antes, en ese caso, Jaravi escribía su
+configuración en una carpeta `jaravi/` dentro del directorio desde el que se
+lanzaba.
 
 Si el puerto está ocupado, el servidor cae a uno efímero y lo anuncia en el
 banner de stderr y en `/api/instances`, en vez de fallar. Eso permite instancias

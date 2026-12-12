@@ -39,6 +39,12 @@ podía saberlo. Un camino que nadie documenta no es un camino.
 `run --agent <id> --task "..."` es el que resuelve el caso reportado: **no
 necesita registro MCP, ni reinicio, ni servidor**.
 
+Cancelar `run` (Ctrl+C, SIGTERM o SIGHUP) detiene también al sub-agente lanzado
+en modo standalone y a todo su árbol de procesos, y sale con `1` y
+`jaravi: cancelled.`. Antes la señal terminaba Jaravi sin limpiar nada y el
+sub-agente seguía corriendo huérfano; lo demuestra
+`CliCancellationTests.Sigterm_to_jaravi_run_takes_the_sub_agent_tree_down_with_it`.
+
 > [!note] Dos verbos más en v0.10.0
 > `install` y `uninstall` completan la lista. No delegan trabajo: registran
 > Jaravi en los CLIs de IA de la máquina y escriben en los ficheros de

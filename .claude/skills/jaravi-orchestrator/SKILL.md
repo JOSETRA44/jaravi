@@ -226,10 +226,12 @@ el usuario instale, no una lista fija. Lecciones con CLIs reales:
   `codex exec`…): leen stdin hasta EOF cuando está en pipe y se cuelgan para
   siempre si queda abierto. Con este flag el motor les entrega el EOF al
   arrancar (`send_input` queda deshabilitado para esa sesión).
-- **Apunta al binario/entrypoint real, no al shim `.cmd` de npm**: los shims
-  pasan por `cmd.exe`, que destroza argumentos multilínea como los briefs
-  renderizados. Para wrappers de Node (`command: node`, args con la ruta al
-  `.js`), invocar `node` directo evita el shell por completo. Patrón universal:
+- **En Windows, apunta al binario/entrypoint real, no al shim `.cmd` de npm**:
+  los shims pasan por `cmd.exe`, que destroza argumentos multilínea como los
+  briefs renderizados. Para wrappers de Node (`command: node`, args con la ruta
+  al `.js`), invocar `node` directo evita el shell por completo. En Linux/macOS
+  basta el nombre del comando en el `PATH`; va en el bloque `platforms.unix` del
+  perfil (ver README, «Diferencias por plataforma»). Patrón universal:
   casi todo CLI de agente moderno es un paquete npm con modo `-p`/`run` +
   un flag de auto-aprobación (`--yolo`/`--approval-mode yolo`, `--full-auto`,
   `--allow-all-tools`, `--dangerously-skip-permissions`).
