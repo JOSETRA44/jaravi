@@ -63,4 +63,31 @@ public sealed record AgentProfile
     /// Null = one-shot only (receives its task once, then nothing).
     /// </summary>
     public LiveProfile? Live { get; init; }
+
+    /// <summary>
+    /// Per-OS replacements for the launch line, keyed "windows", "linux", "macos"
+    /// or "unix" (Linux and macOS). The most specific key for the running OS wins
+    /// and is applied once, when the registry is loaded; the top-level Command and
+    /// Args are used where no key matches. Null = one launch line for every OS.
+    /// </summary>
+    public IReadOnlyDictionary<string, PlatformOverride>? Platforms { get; init; }
+}
+
+/// <summary>
+/// The parts of a profile that legitimately differ between operating systems:
+/// what to execute and how to pass it the task. Flags, env and timeouts are the
+/// agent's own contract and stay shared. A null member keeps the base value.
+/// </summary>
+public sealed record PlatformOverride
+{
+    public string? Command { get; init; }
+    public IReadOnlyList<string>? Args { get; init; }
+    public LivePlatformOverride? Live { get; init; }
+}
+
+/// <summary>Per-OS replacement for a live runtime's launch line. Null members keep the base value.</summary>
+public sealed record LivePlatformOverride
+{
+    public string? Command { get; init; }
+    public IReadOnlyList<string>? Args { get; init; }
 }

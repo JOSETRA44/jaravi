@@ -143,11 +143,19 @@ public sealed class SessionManager(
             if (snapshot.State.IsTerminal() || snapshot.State == SessionState.WaitingInput)
                 return new AwaitResult(snapshot, TimedOut: false);
 
+            // A cancelled wait is a cancellation, never a timeout. The delay below
+            // completes as cancelled without throwing, so without these checks a
+            // cancelled caller was told "timed out": the CLI then exited 4 ("still
+            // running") on Ctrl+C, and run_agent's sliced wait spun on an already
+            // cancelled token until maxWaitSec instead of killing its sub-agent.
+            ct.ThrowIfCancellationRequested();
+
             var remaining = deadline - DateTimeOffset.UtcNow;
             if (remaining <= TimeSpan.Zero)
                 return new AwaitResult(snapshot, TimedOut: true);
 
             var winner = await Task.WhenAny(stateChanged, Task.Delay(remaining, ct));
+            ct.ThrowIfCancellationRequested();
             if (winner != stateChanged)
                 return new AwaitResult(BuildSnapshot(session), TimedOut: true);
         }
@@ -243,7 +251,7 @@ public sealed class SessionManager(
             Transition(session, SessionState.Failed, "spawn failed");
             PublishExited(session);
             FinalizeSession(session);
-            throw new JaraviException($"Failed to start '{session.Profile.Command}': {ex.Message}");
+            throw new JaraviException(DescribeStartFailure(session.Profile, spec, ex));
         }
 
         session.StartedAt = DateTimeOffset.UtcNow;
@@ -505,6 +513,25 @@ public sealed class SessionManager(
         "Últimas líneas:\n" + string.Join('\n', summary.TailLines);
 
     // ---- plumbing ----------------------------------------------------------
+
+    /// <summary>
+    /// The runtime's own message for a missing executable reads "An error occurred
+    /// trying to start process 'x' with working directory 'y'. No such file or
+    /// directory", which sends people looking at the directory. Error 2 is
+    /// ENOENT on Unix and ERROR_FILE_NOT_FOUND on Windows; 13 is EACCES.
+    /// </summary>
+    private static string DescribeStartFailure(AgentProfile profile, ProcessStartSpec spec, Exception ex)
+    {
+        const string where = "Install that CLI, or fix this profile's \"command\" (or its \"platforms\" entry"
+            + " for this OS) in agents.json. 'jaravi-mcp doctor' checks every profile and shows which"
+            + " agents.json is in use.";
+
+        return ex is System.ComponentModel.Win32Exception { NativeErrorCode: 2 or 13 } w
+            ? $"Agent '{profile.Id}' could not start: command '{spec.Command}' "
+              + (w.NativeErrorCode == 2 ? "was not found (not on PATH, or the file does not exist). " : "is not executable. ")
+              + where
+            : $"Failed to start '{spec.Command}' (agent '{profile.Id}'): {ex.Message}";
+    }
 
     private ProcessStartSpec BuildStartSpec(Session session)
     {

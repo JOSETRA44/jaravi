@@ -66,11 +66,12 @@ public sealed class JsonAgentRegistry : IAgentRegistry
             using var stream = File.OpenRead(path);
             var doc = JsonSerializer.Deserialize<AgentsDocument>(stream, JsonOptions)
                       ?? throw new JaraviException($"Could not parse agent registry '{path}'.");
-            // Placeholders are resolved here, once, so every consumer of the catalog
-            // (spawn, the PATH probe in 'agents' and 'doctor', the REST snapshot)
-            // sees the same concrete command. Expanding later would let 'doctor'
-            // report a profile as installed that spawn then failed to launch.
-            return [.. doc.Agents.Select(ProfilePaths.Expand)];
+            // The OS-specific launch line is picked and its placeholders resolved
+            // here, once, so every consumer of the catalog (spawn, the PATH probe in
+            // 'agents' and 'doctor', the REST snapshot) sees the same concrete
+            // command. Doing it later would let 'doctor' report a profile as
+            // installed that spawn then failed to launch.
+            return [.. doc.Agents.Select(p => ProfilePaths.Expand(ProfilePlatforms.Resolve(p)))];
         }
         catch (JsonException ex)
         {

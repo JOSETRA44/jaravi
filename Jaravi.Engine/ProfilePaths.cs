@@ -45,12 +45,22 @@ public static class ProfilePaths
         // and {npmRoot} must not launch npm just to rewrite "--print".
         if (!value.Contains('{')) return value;
 
-        value = Replace(value, "{home}", () => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
-        value = Replace(value, "{appData}", () => Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
-        value = Replace(value, "{localAppData}", () => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+        value = Replace(value, "{home}", () => Folder(Environment.SpecialFolder.UserProfile));
+        value = Replace(value, "{appData}", () => Folder(Environment.SpecialFolder.ApplicationData));
+        value = Replace(value, "{localAppData}", () => Folder(Environment.SpecialFolder.LocalApplicationData));
         value = Replace(value, "{npmRoot}", () => NpmRootValue.Value);
         return value;
     }
+
+    /// <summary>
+    /// A well-known folder, whether or not it exists yet. The default lookup returns
+    /// "" for a folder that does not exist — on Linux and macOS ~/.config and
+    /// ~/.local/share are often missing on a fresh account — which silently turned
+    /// "{localAppData}/tool" into the relative "/tool" (and, in JaraviConfig, put
+    /// the user config inside whatever directory Jaravi was started from).
+    /// </summary>
+    public static string Folder(Environment.SpecialFolder folder) =>
+        Environment.GetFolderPath(folder, Environment.SpecialFolderOption.DoNotVerify);
 
     private static string Replace(string value, string token, Func<string> resolve) =>
         value.Contains(token, StringComparison.OrdinalIgnoreCase)
@@ -66,7 +76,7 @@ public static class ProfilePaths
     private static string ProbeNpmRoot()
     {
         var conventional = OperatingSystem.IsWindows()
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "npm", "node_modules")
+            ? Path.Combine(Folder(Environment.SpecialFolder.ApplicationData), "npm", "node_modules")
             : "/usr/local/lib/node_modules";
 
         // An escape hatch that costs nothing and ends the whole discussion on a

@@ -92,7 +92,7 @@ public static class HubLauncher
             if (!File.Exists(mainDll)) return SelfCommand();
 
             var stamp = $"{CommandLine.Version}-{File.GetLastWriteTimeUtc(mainDll).Ticks:x}";
-            var root = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "jaravi", "hub-bin");
+            var root = System.IO.Path.Combine(Jaravi.Engine.ProfilePaths.Folder(Environment.SpecialFolder.LocalApplicationData), "jaravi", "hub-bin");
             var target = System.IO.Path.Combine(root, stamp);
             if (!File.Exists(System.IO.Path.Combine(target, ".complete")))
             {

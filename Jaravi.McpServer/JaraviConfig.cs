@@ -22,9 +22,16 @@ namespace Jaravi.McpServer;
 /// </summary>
 public static class JaraviConfig
 {
-    /// <summary>Editable per-user config. The tool store is immutable, so this is where overrides live.</summary>
+    /// <summary>
+    /// Editable per-user config. The tool store is immutable, so this is where overrides live.
+    /// Resolved even when the folder does not exist yet: the default lookup answers ""
+    /// for a missing ~/.config (common on macOS and in fresh containers), which made
+    /// this the relative path "jaravi" — config, hub.json and hub.db then landed in
+    /// whatever directory Jaravi was started from, and two processes started from
+    /// different directories could not find each other's hub.
+    /// </summary>
     public static string UserConfigDir => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "jaravi");
+        ProfilePaths.Folder(Environment.SpecialFolder.ApplicationData), "jaravi");
 
     /// <summary>
     /// First run seeds an editable copy of the package defaults. Best-effort: a

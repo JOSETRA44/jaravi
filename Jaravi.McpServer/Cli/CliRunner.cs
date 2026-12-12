@@ -2,6 +2,7 @@ using System.Text;
 using Jaravi.Core;
 using Jaravi.Core.Abstractions;
 using Jaravi.Core.Models;
+using Jaravi.Engine;
 
 namespace Jaravi.McpServer.Cli;
 
@@ -52,6 +53,12 @@ public static class CliRunner
 
     public static async Task<int> RunAsync(string[] argv, CancellationToken ct = default)
     {
+        // With no token from the caller (the real entry point), Ctrl+C, SIGTERM and
+        // SIGHUP become a cancellation instead of an instant process exit, so the
+        // standalone engine is disposed and kills its sub-agents' process trees.
+        using var signals = ct.CanBeCanceled ? null : new CancelOnSignal();
+        if (signals is not null) ct = signals.Token;
+
         var args = new CliArgs(argv);
         try
         {
@@ -143,6 +150,53 @@ public static class CliRunner
         };
     }
 
+    /// <summary>
+    /// Turns termination signals into a cancellation token.
+    ///
+    /// Without it the runtime ended the process on the signal and nothing was
+    /// disposed: measured on Linux, SIGINT, SIGTERM and SIGHUP to
+    /// <c>jaravi-mcp run</c> each left the whole sub-agent tree running, orphaned.
+    /// SIGTERM is what a parent agent's timeout sends, so a delegated claude or
+    /// codex kept working — and spending — after its caller had given up on it.
+    /// A second signal is left to the default handler, so a stuck shutdown can
+    /// still be forced.
+    /// </summary>
+    private sealed class CancelOnSignal : IDisposable
+    {
+        private readonly CancellationTokenSource _cts = new();
+        private readonly List<System.Runtime.InteropServices.PosixSignalRegistration> _registrations = [];
+
+        public CancelOnSignal()
+        {
+            foreach (var signal in new[]
+                     {
+                         System.Runtime.InteropServices.PosixSignal.SIGINT,
+                         System.Runtime.InteropServices.PosixSignal.SIGTERM,
+                         System.Runtime.InteropServices.PosixSignal.SIGHUP,
+                     })
+            {
+                try
+                {
+                    _registrations.Add(System.Runtime.InteropServices.PosixSignalRegistration.Create(signal, context =>
+                    {
+                        if (_cts.IsCancellationRequested) return; // second signal: default behaviour
+                        context.Cancel = true;
+                        _cts.Cancel();
+                    }));
+                }
+                catch (PlatformNotSupportedException) { /* that signal does not exist here */ }
+            }
+        }
+
+        public CancellationToken Token => _cts.Token;
+
+        public void Dispose()
+        {
+            foreach (var registration in _registrations) registration.Dispose();
+            _cts.Dispose();
+        }
+    }
+
     // ---- commands -----------------------------------------------------------
 
     private static async Task<int> AgentsAsync(IJaraviClient client, CliArgs args, CancellationToken ct)
@@ -157,7 +211,7 @@ public static class CliRunner
                 p.Description,
                 p.Command,
                 io = p.Io.ToString().ToLowerInvariant(),
-                installed = IsOnPath(p.Command),
+                installed = MissingLaunchTarget(p) is null,
             }));
             return ExitCode.Ok;
         }
@@ -171,12 +225,12 @@ public static class CliRunner
         var width = profiles.Max(p => p.Id.Length);
         foreach (var profile in profiles)
         {
-            var mark = IsOnPath(profile.Command) ? "ok" : "??";
+            var mark = MissingLaunchTarget(profile) is null ? "ok" : "??";
             Console.WriteLine($"  {profile.Id.PadRight(width)}  {mark}  {Truncate(profile.Description, 90)}");
         }
 
         Console.Error.WriteLine($"{Environment.NewLine}{profiles.Count} profiles"
-            + " ('??' = that CLI was not found on PATH; run 'jaravi-mcp doctor').");
+            + " ('??' = that CLI is not installed where the profile looks for it; run 'jaravi-mcp doctor').");
         return ExitCode.Ok;
     }
 
@@ -438,20 +492,23 @@ public static class CliRunner
 
         report.AppendLine($"{Environment.NewLine}agent profiles ({profiles.Count})");
         var missing = 0;
+        var launchProblems = profiles.ToDictionary(p => p.Id, MissingLaunchTarget, StringComparer.OrdinalIgnoreCase);
         foreach (var profile in profiles)
         {
-            var installed = IsOnPath(profile.Command);
-            if (!installed) missing++;
-            report.AppendLine($"  {(installed ? "ok  " : "MISS")}  {profile.Id,-16} {profile.Command}");
+            var problem = launchProblems[profile.Id];
+            if (problem is not null) missing++;
+            report.AppendLine($"  {(problem is null ? "ok  " : "MISS")}  {profile.Id,-16} {profile.Command}");
+            if (problem is not null) report.AppendLine($"        {problem}");
         }
         // Deliberately NOT counted as a problem: a sub-agent CLI you never installed
         // means fewer agents to delegate to, not a broken Jaravi. Exit 1 is reserved
         // for "this install cannot do its job here", so a caller can use 'doctor' as
         // a health check without a missing optional CLI reading as a failure.
         if (missing > 0)
-            report.AppendLine($"  {missing} profile(s) name a command that is not on PATH — those"
-                + " profiles will fail to spawn. Install the CLI, fix the command in agents.json,"
-                + " or ignore it if you do not use that agent.");
+            report.AppendLine($"  {missing} profile(s) cannot start on this machine as configured. To fix one:"
+                + " install that CLI so its command is on PATH, or edit the profile's \"command\" — or its"
+                + $" \"platforms\".\"{ProfilePlatforms.Current}\" entry — in {agentsFile ?? "agents.json"}."
+                + " Profiles for agents you do not use can be ignored.");
 
         // The user's agents.json is seeded once and never touched again, so every
         // profile fix ever shipped is invisible to anyone who already ran Jaravi.
@@ -502,7 +559,14 @@ public static class CliRunner
                 allowedRoots = engineOptions.AllowedRoots,
                 cwdAllowed = engineOptions.AllowedRoots.Any(root => JaraviClientFactory.Covers(root, cwd)),
                 instances,
-                profiles = profiles.Select(p => new { p.Id, p.Command, installed = IsOnPath(p.Command) }),
+                platform = ProfilePlatforms.Current,
+                profiles = profiles.Select(p => new
+                {
+                    p.Id,
+                    p.Command,
+                    installed = launchProblems[p.Id] is null,
+                    problem = launchProblems[p.Id],
+                }),
                 uninstalledProfiles = missing,
                 agentsMissingFromUserCopy = drift.Missing,
                 agentsDivergentFromPackage = drift.Divergent,
@@ -699,6 +763,30 @@ public static class CliRunner
         try { return File.ReadAllText(path); }
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>
+    /// What a profile needs on disk that is not there, or null when it can launch.
+    ///
+    /// The command alone is not enough. Profiles that run "node &lt;entry.js&gt;"
+    /// always passed the PATH check — node is installed — and then died at spawn
+    /// with MODULE_NOT_FOUND because the entry script was not where the profile
+    /// said. Measured on Linux with the shipped registry: six profiles reported
+    /// "ok" by doctor, every one of them unlaunchable. So an absolute path in the
+    /// first argument (the script an interpreter would run) has to exist too.
+    /// </summary>
+    internal static string? MissingLaunchTarget(AgentProfile profile)
+    {
+        if (!IsOnPath(profile.Command))
+            return Path.IsPathRooted(profile.Command)
+                ? $"'{profile.Command}' does not exist."
+                : $"'{profile.Command}' is not on PATH.";
+
+        var script = profile.Args.Count > 0 ? profile.Args[0] : null;
+        if (script is not null && Path.IsPathFullyQualified(script) && !Path.Exists(script))
+            return $"'{profile.Command}' is installed, but the script it would run does not exist: {script}";
+
+        return null;
     }
 
     /// <summary>
