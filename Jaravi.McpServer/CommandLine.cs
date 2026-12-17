@@ -154,9 +154,10 @@ public static class CommandLine
           --attended      Do NOT inject the profile's unattended flags.
 
         EXIT CODES  ("did not finish" is not "failed" — they are different codes)
-          0  done, sub-agent exited 0        3  sub-agent exited non-zero
-          1  jaravi error                    4  still running (collect it with await)
-          2  bad usage
+          0  done, sub-agent exited 0        3  sub-agent exited non-zero, or was
+          1  jaravi error                       stopped (timeout, stuck, kill)
+          2  bad usage                       4  not finished: running or waiting for
+                                                input (collect it with await)
 
         SERVER MODES
           (no flag)   Auto: MCP over stdio when stdin is a pipe (an MCP client

@@ -35,6 +35,22 @@ public static class CliRunner
         public const int Usage = 2;
         public const int SubAgentFailed = 3;
         public const int StillRunning = 4;
+
+        /// <summary>
+        /// The one mapping from a session to the shell contract, shared by run,
+        /// await and status. It reads the state, never the exit code alone: a
+        /// session stopped by its deadline, by the stuck detector or by a kill can
+        /// be reported before its process has even exited, with no exit code yet,
+        /// and "no exit code" used to read as success. A sub-agent killed by its
+        /// timeout came back as 0, which tells a script the work was done.
+        /// </summary>
+        public static int For(SessionState state) => state switch
+        {
+            SessionState.Completed => Ok,
+            SessionState.Failed or SessionState.Killed => SubAgentFailed,
+            // Created, Queued, Starting, Running, WaitingInput: not finished.
+            _ => StillRunning,
+        };
     }
 
     private static readonly string[] Verbs =
@@ -251,14 +267,17 @@ public static class CliRunner
         // A private engine dies with this command, so reporting the session as
         // "still running" would be a lie: nothing would be left to run it. Stop it
         // and say so, rather than handing back an id about to become meaningless.
-        var stopped = awaited.TimedOut && !client.IsPersistent;
+        // That holds for a session waiting for input too: nobody could answer it.
+        var finished = awaited.Snapshot.State.IsTerminal();
+        var waitingInput = awaited.Snapshot.State == SessionState.WaitingInput;
+        var stopped = !finished && !client.IsPersistent;
         if (stopped) await TryKillAsync(client, snapshot.SessionId, ct);
 
         var summary = await client.GetSummaryAsync(snapshot.SessionId, ct);
 
-        var outcome = awaited.TimedOut
-            ? ExitCode.StillRunning
-            : summary.ExitCode is 0 or null ? ExitCode.Ok : ExitCode.SubAgentFailed;
+        // A stopped session reads Killed, so it exits 3: there is nothing left to
+        // collect, and 4 would send the caller to 'await' an id that is gone.
+        var outcome = ExitCode.For(summary.State);
 
         if (args.Has("json"))
         {
@@ -279,16 +298,22 @@ public static class CliRunner
 
         PrintSummary(summary);
 
-        if (awaited.TimedOut)
+        if (!finished)
         {
+            var notFinished = waitingInput
+                ? "WAITING FOR INPUT (it went quiet with stdin open)"
+                : $"STILL RUNNING after {maxWait}s";
             Console.Error.WriteLine(stopped
-                ? $"{Environment.NewLine}STILL RUNNING after {maxWait}s, and standalone mode cannot outlive this"
+                ? $"{Environment.NewLine}{notFinished}, and standalone mode cannot outlive this"
                   + " command, so the session was stopped." + Environment.NewLine
                   + "  To let long sub-agents finish, keep a server up ('jaravi-mcp --http' in the background)"
                   + " and re-run — the CLI attaches to it automatically."
-                : $"{Environment.NewLine}STILL RUNNING after {maxWait}s. This is NOT a failure: the session"
+                : $"{Environment.NewLine}{notFinished}. This is NOT a failure: the session"
                   + " continues on the server." + Environment.NewLine
-                  + $"  Collect it with: jaravi-mcp await {summary.SessionId}");
+                  + (waitingInput
+                      ? $"  Answer it over MCP (send_input) or POST /api/sessions/{summary.SessionId}/input,"
+                        + $" or stop it with: jaravi-mcp kill {summary.SessionId}"
+                      : $"  Collect it with: jaravi-mcp await {summary.SessionId}"));
         }
 
         return outcome;
@@ -349,9 +374,7 @@ public static class CliRunner
         if (RequireId(args, "status") is not { } id) return ExitCode.Usage;
 
         var summary = await client.GetSummaryAsync(id, ct);
-        var outcome = !summary.State.IsTerminal()
-            ? ExitCode.StillRunning
-            : summary.ExitCode is 0 or null ? ExitCode.Ok : ExitCode.SubAgentFailed;
+        var outcome = ExitCode.For(summary.State);
 
         if (args.Has("json")) Json(summary);
         else PrintSummary(summary);
@@ -388,9 +411,7 @@ public static class CliRunner
         var awaited = await client.AwaitAsync(id, TimeSpan.FromSeconds(maxWait), ct);
         var summary = await client.GetSummaryAsync(id, ct);
 
-        var outcome = awaited.TimedOut
-            ? ExitCode.StillRunning
-            : summary.ExitCode is 0 or null ? ExitCode.Ok : ExitCode.SubAgentFailed;
+        var outcome = ExitCode.For(summary.State);
 
         if (args.Has("json"))
         {
@@ -409,7 +430,10 @@ public static class CliRunner
 
         PrintSummary(summary);
 
-        if (awaited.TimedOut)
+        if (summary.State == SessionState.WaitingInput)
+            Console.Error.WriteLine($"{Environment.NewLine}WAITING FOR INPUT — not finished and not a failure."
+                + $" Answer it over MCP (send_input) or stop it with 'jaravi-mcp kill {id}'.");
+        else if (!summary.State.IsTerminal())
             Console.Error.WriteLine($"{Environment.NewLine}STILL RUNNING after {maxWait}s — not a failure."
                 + $" Re-run 'jaravi-mcp await {id}' to keep waiting.");
 
