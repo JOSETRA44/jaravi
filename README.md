@@ -231,16 +231,21 @@ Detalle en [`jaravi-docs/Jaravi Teams.md`](jaravi-docs/Jaravi%20Teams.md).
 
 | Código | Significado |
 |---|---|
-| `0` | Terminó y el sub-agente salió con 0 |
+| `0` | Terminó bien: el sub-agente salió con 0 |
 | `1` | Error de Jaravi (perfil, Scope Gate, config, transporte) |
 | `2` | Uso incorrecto |
-| `3` | El sub-agente terminó con código distinto de 0 |
-| `4` | **Sigue corriendo** — no es un fallo; recógelo con `jaravi await <id>` |
+| `3` | No terminó bien: el sub-agente salió con código distinto de 0, o lo detuvo Jaravi (su `--timeout`, el detector de atascos, un `kill`, o `run` sin servidor al agotar `--wait`) |
+| `4` | **No ha terminado** (sigue corriendo o espera entrada) — no es un fallo; recógelo con `jaravi await <id>` |
 
 La separación entre `3` y `4` es deliberada: *«no ha terminado»* no es *«ha
 fallado»*, y confundirlos es el malentendido más caro sobre este sistema. Añade
 `--json` a cualquier comando para salida parseable; el código de salida es el
-mismo en ambos formatos.
+mismo en ambos formatos, y el campo `state` dice qué pasó (`Completed`,
+`Failed`, `Killed`…).
+
+Un sub-agente detenido nunca sale con `0`. Antes, uno que mataba su propio
+`--timeout` podía salir con `0`, porque en ese instante aún no tenía código de
+salida y la falta de código se leía como éxito.
 
 Cancelar un comando (Ctrl+C, o SIGTERM/SIGHUP, que es lo que envía un agente
 padre al agotar su timeout) detiene también al sub-agente que lanzó en modo

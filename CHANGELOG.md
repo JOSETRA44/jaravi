@@ -25,6 +25,13 @@ recoge lo que aún no se ha publicado.
   un problema del directorio de trabajo.
 
 ### Correcciones
+- Los códigos de salida del CLI (`run`, `await`, `status`) se deciden por el
+  estado de la sesión. Un sub-agente detenido por su `--timeout`, por el
+  detector de atascos o por un `kill` sale con `3`; antes podía salir con `0`
+  (éxito) porque aún no tenía código de salida. `run` sin servidor que agota
+  `--wait` y detiene la sesión también sale con `3` (antes `4`, que invitaba a
+  hacer `await` de una sesión que ya no existía). Una sesión que espera entrada
+  sale con `4` (antes `0`).
 - Cancelar `jaravi-mcp run` (Ctrl+C, SIGTERM, SIGHUP) detiene el sub-agente y
   sus procesos hijos, y sale con `1` (`jaravi: cancelled.`). Antes seguían
   corriendo huérfanos.

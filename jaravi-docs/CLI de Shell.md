@@ -113,11 +113,16 @@ si expira el `--wait` sin servidor, **mata la sesión y lo dice**: devolver un
 
 | Código | Significado |
 |---|---|
-| `0` | Terminó; el sub-agente salió con 0 |
+| `0` | Terminó bien; el sub-agente salió con 0 |
 | `1` | Error de Jaravi (perfil, Scope Gate, config) |
 | `2` | Uso incorrecto |
-| `3` | El sub-agente terminó con código ≠ 0 |
-| `4` | **Sigue corriendo** — recógelo con `await` |
+| `3` | No terminó bien: salió con código ≠ 0, o Jaravi lo detuvo (timeout, atasco, `kill`, `run` standalone al agotar `--wait`) |
+| `4` | **No ha terminado** (corre o espera entrada) — recógelo con `await` |
+
+El código sale del **estado** de la sesión (`CliRunner.ExitCode.For`), no del
+exit code del proceso: una sesión detenida se publica como `Killed` antes de
+que su proceso haya salido, sin exit code todavía, y leer "sin código" como
+éxito hacía que un sub-agente matado por su `--timeout` saliera con `0`.
 
 La separación entre `3` y `4` es deliberada: *"no ha terminado"* no es
 *"ha fallado"*, y confundirlos es el malentendido más caro sobre este sistema
