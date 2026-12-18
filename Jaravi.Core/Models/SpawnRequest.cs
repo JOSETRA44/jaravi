@@ -21,8 +21,11 @@ public sealed record SpawnRequest
     /// <summary>Extra env vars; filtered by the profile's EnvAllowlist.</summary>
     public IReadOnlyDictionary<string, string> Env { get; init; } = new Dictionary<string, string>();
 
-    /// <summary>Hard deadline in seconds — exceeded sessions are tree-killed.</summary>
-    public int TimeoutSec { get; init; } = 1800;
+    /// <summary>
+    /// Hard deadline in seconds — exceeded sessions are tree-killed. 0 (the
+    /// default) means the engine's Engine:DefaultTimeoutSeconds.
+    /// </summary>
+    public int TimeoutSec { get; init; }
 
     public IReadOnlyList<string> Labels { get; init; } = [];
 

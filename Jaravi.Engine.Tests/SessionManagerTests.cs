@@ -153,6 +153,23 @@ public class SessionManagerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_spawn_without_a_deadline_gets_the_configured_default()
+    {
+        // TimeoutSec 0 is what every caller now sends when the user set nothing.
+        // Read literally it is a deadline already passed, killed on the first tick.
+        _options.DefaultTimeoutSeconds = 2;
+
+        var snapshot = await _manager.SpawnAsync(Request("sleep", timeoutSec: 0));
+        await Task.Delay(1000);
+        Assert.Equal(SessionState.Running, _manager.GetSnapshot(snapshot.SessionId).State);
+
+        var result = await _manager.AwaitSessionAsync(snapshot.SessionId, AwaitTimeout);
+        Assert.Equal(SessionState.Killed, result.Snapshot.State);
+        Assert.Contains(_logStore.Read(snapshot.SessionId, new LogQuery { MaxLines = 50 }),
+            e => e.Text.Contains("hard timeout after 2s"));
+    }
+
+    [Fact]
     public async Task Output_flood_is_ring_buffered_and_reads_stay_capped()
     {
         var snapshot = await _manager.SpawnAsync(Request("flood"));

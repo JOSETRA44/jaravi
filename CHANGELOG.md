@@ -4,7 +4,7 @@ Las versiones publicadas se describen en las
 [releases de GitHub](https://github.com/JOSETRA44/jaravi/releases). Este fichero
 recoge lo que aún no se ha publicado.
 
-## Sin publicar
+## 0.13.0 — 2026-12-17
 
 ### Linux y macOS de fábrica
 - Los perfiles de `agents.json` pueden traer una línea de lanzamiento por
@@ -25,6 +25,19 @@ recoge lo que aún no se ha publicado.
   un problema del directorio de trabajo.
 
 ### Correcciones
+- Un proceso que el sub-agente deja en segundo plano ya no mantiene abierta su
+  sesión. Antes, si heredaba su salida, la sesión no terminaba hasta que ese
+  proceso acababa (indefinidamente con un servidor de desarrollo) y una sesión
+  matada no liberaba sus reservas de rutas. Ahora Jaravi espera como mucho 2 s
+  tras la salida del sub-agente.
+- En Linux, matar una sesión (timeout, atasco, `kill`) detiene también los
+  procesos que el sub-agente dejó lanzados aunque ya no cuelguen de él; antes
+  sobrevivían al kill del árbol. Lo mismo con los que bloquean el final de una
+  sesión. En Windows y macOS la sesión termina, pero esos procesos pueden seguir
+  vivos.
+- `Engine:DefaultTimeoutSeconds` ya se respeta. Estaba documentado pero las
+  tools MCP y el CLI enviaban siempre 1800. Ahora, si no se pasa `timeoutSec` o
+  `--timeout`, manda la configuración (1800 por defecto).
 - Los códigos de salida del CLI (`run`, `await`, `status`) se deciden por el
   estado de la sesión. Un sub-agente detenido por su `--timeout`, por el
   detector de atascos o por un `kill` sale con `3`; antes podía salir con `0`

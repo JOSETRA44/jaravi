@@ -14,7 +14,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>jaravi-mcp</ToolCommandName>
     <PackageId>Jaravi.McpServer</PackageId>
-    <Version>0.12.0</Version>
+    <Version>0.13.0</Version>
     <Authors>José Gabriel Huanaco Muñoz</Authors>
     <Description>Runs coding agents (Claude Code, Codex, OpenCode, Gemini CLI, Qwen Code, GitHub Copilot CLI) as sub-agents and returns a short summary of each run instead of its full output. MCP server (stdio or HTTP) and command-line tool in one .NET global tool.</Description>
     <PackageTags>mcp;mcp-server;model-context-protocol;ai-agents;coding-agents;subagents;agent-orchestration;claude-code;codex;cli;dotnet-tool</PackageTags>
