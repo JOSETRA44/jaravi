@@ -35,8 +35,19 @@ public sealed class SessionManager(
     private readonly object _admissionGate = new();
     private readonly List<Session> _queue = [];
 
+    /// <summary>Used when Engine:DefaultTimeoutSeconds is missing or not positive.</summary>
+    private const int FallbackTimeoutSeconds = 1800;
+
     public async Task<SessionSnapshot> SpawnAsync(SpawnRequest request, CancellationToken ct = default)
     {
+        // A caller that sets no deadline gets the configured one. Resolved here,
+        // once, so the watchdog and the "hard timeout after Ns" line agree.
+        if (request.TimeoutSec <= 0)
+            request = request with
+            {
+                TimeoutSec = options.DefaultTimeoutSeconds > 0 ? options.DefaultTimeoutSeconds : FallbackTimeoutSeconds,
+            };
+
         var profile = registry.Get(request.ProfileId);
         var workdir = _scopeGate.ValidateWorkdir(request.Workdir, request.CallerRoot);
         if (request.Live && profile.Live is null)
@@ -688,6 +699,12 @@ public sealed class SessionManager(
             if (raw.Stream == LogStream.Stderr)
             {
                 AppendAgentLog(session, AnsiSanitizer.Sanitize(raw.Text), LogStream.Stderr);
+                continue;
+            }
+            if (raw.Stream == LogStream.System)
+            {
+                // The process layer's own notes ("[jaravi] …"), not protocol frames.
+                AppendAgentLog(session, raw.Text, LogStream.System);
                 continue;
             }
             try { session.Live!.OnStdout(raw.Text); }

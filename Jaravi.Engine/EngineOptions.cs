@@ -10,6 +10,13 @@ public sealed class EngineOptions
     /// <summary>Absolute cap of log lines returned per read, regardless of what a caller asks for.</summary>
     public int MaxReadLines { get; set; } = 500;
 
+    /// <summary>
+    /// Hard deadline of a session whose caller does not set one (TimeoutSec 0).
+    /// The MCP tools, the CLI and REST all leave it to this, so one setting
+    /// bounds every client of a server.
+    /// </summary>
+    public int DefaultTimeoutSeconds { get; set; } = 1800;
+
     /// <summary>Ring buffer capacity per session.</summary>
     public int LogBufferCapacity { get; set; } = 10_000;
 

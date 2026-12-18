@@ -253,7 +253,7 @@ public sealed class TeamService : IAsyncDisposable
             SystemEnv = identityEnv,
             Env = env ?? new Dictionary<string, string>(),
             Labels = [$"team:{credential.Team.Name}", $"member:{name}"],
-            TimeoutSec = live ? _options.MemberTimeoutSeconds : 1800,
+            TimeoutSec = live ? _options.MemberTimeoutSeconds : 0, // 0: Engine:DefaultTimeoutSeconds
         };
 
         SessionSnapshot snapshot;

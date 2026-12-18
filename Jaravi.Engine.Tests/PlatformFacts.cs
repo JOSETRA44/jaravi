@@ -40,3 +40,16 @@ public sealed class UnixFactAttribute : FactAttribute
             Skip = "Linux/macOS-only: the behavior under test does not exist on Windows.";
     }
 }
+
+/// <summary>
+/// A test whose subject only exists on Linux (/proc). Reported as skipped on
+/// Windows and macOS; the Linux CI job runs it.
+/// </summary>
+public sealed class LinuxFactAttribute : FactAttribute
+{
+    public LinuxFactAttribute()
+    {
+        if (!OperatingSystem.IsLinux())
+            Skip = "Linux-only: the behavior under test relies on /proc.";
+    }
+}

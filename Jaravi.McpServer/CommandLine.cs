@@ -150,7 +150,8 @@ public static class CommandLine
           --json          Machine-readable output instead of text.
           --quiet         Suppress the status header.
           --workdir DIR   Sub-agent working directory (default: current). Scope-gated.
-          --timeout SEC   Hard deadline for the sub-agent (default 1800).
+          --timeout SEC   Hard deadline for the sub-agent (default: the config's
+                          Engine:DefaultTimeoutSeconds, 1800 unless changed).
           --attended      Do NOT inject the profile's unattended flags.
 
         EXIT CODES  ("did not finish" is not "failed" — they are different codes)

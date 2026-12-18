@@ -463,8 +463,15 @@ la URL exacta, que es crítico cuando el puerto cae a uno efímero:
   arrancar el proceso. La comprobación es consciente de segmentos: `C:\src\app`
   no es ancestro de `C:\src\application`.
 - **Ring buffer** de 10 000 líneas por sesión + tope duro de lectura de 500.
-- **Deadline duro** por sesión con `Kill(entireProcessTree: true)`: ni un nieto
-  huérfano consumiendo CPU.
+- **Deadline duro** por sesión (`Engine:DefaultTimeoutSeconds`, o `timeoutSec` /
+  `--timeout` si se pasa) con `Kill(entireProcessTree: true)`.
+- **Lo que el sub-agente deja en segundo plano no bloquea su sesión.** Cuando el
+  sub-agente sale, Jaravi espera como mucho 2 s a que se cierre su salida; si un
+  proceso que dejó lanzado la mantiene abierta, la sesión termina igual. En
+  Linux, además, Jaravi encuentra esos procesos (aunque ya no cuelguen del
+  sub-agente) y los detiene, igual que al matar la sesión. En Windows y macOS
+  todavía no sabe encontrarlos: la sesión termina, pero ese proceso puede seguir
+  vivo.
 - **Logs sanitizados** sin secuencias ANSI, para que lo almacenado sea texto
   determinista y comparable.
 - **Nada corre invisible**: toda sesión es listable, inspeccionable y matable.
@@ -489,7 +496,7 @@ las tuyas: acotadas al workdir que pasaste, y revisables después.
 | `Engine:MaxConcurrentSessions` | `8` | Procesos hijos vivos a la vez |
 | `Engine:MaxReadLines` | `500` | Tope duro de `read_output` |
 | `Engine:LogBufferCapacity` | `10000` | Ring buffer por sesión |
-| `Engine:DefaultTimeoutSeconds` | `1800` | Deadline por sesión |
+| `Engine:DefaultTimeoutSeconds` | `1800` | Deadline de cada sesión a la que no se le pasa uno (`timeoutSec` en las tools, `--timeout` en el CLI) |
 
 | Variable de entorno | Efecto |
 |---|---|

@@ -36,7 +36,7 @@ viene dentro del paquete.
 | `Engine:MaxConcurrentSessions` | `8` | Procesos hijos vivos a la vez. Lo que excede se encola. |
 | `Engine:MaxReadLines` | `500` | Tope duro de `read_output`. Cap del servidor, no sugerencia. |
 | `Engine:LogBufferCapacity` | `10000` | Tamaño del ring buffer por sesión. |
-| `Engine:DefaultTimeoutSeconds` | `1800` | Deadline por sesión si no se pasa uno. |
+| `Engine:DefaultTimeoutSeconds` | `1800` | Deadline de cada sesión a la que no se le pasa uno (`timeoutSec` en las tools, `--timeout` en el CLI). Hasta 0.12.0 se ignoraba. |
 | `Urls` | `http://localhost:5210` | Dirección de Kestrel. |
 
 > [!important] `AllowedRoots` es la única defensa real

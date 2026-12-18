@@ -38,9 +38,24 @@ tope sin releer lo mismo.
 
 ## Deadline duro
 
-Cada sesión lleva su plazo (`--timeout`, 1 800 s por defecto). Al agotarse, el
-motor ejecuta `Kill(entireProcessTree: true)`: no queda un nieto huérfano
-consumiendo CPU en segundo plano porque el padre haya muerto.
+Cada sesión lleva su plazo (`--timeout` o `timeoutSec`; si no se pasa,
+`Engine:DefaultTimeoutSeconds`, 1 800 s salvo que lo cambies). Al agotarse, el
+motor ejecuta `Kill(entireProcessTree: true)`.
+
+Ese kill solo alcanza a los procesos que siguen colgando del sub-agente. Uno que
+lanzó en segundo plano y cuyo padre ya salió queda fuera del árbol. Por eso:
+
+- Cuando el sub-agente sale, Jaravi espera como mucho 2 s a que se cierre su
+  salida. Si un proceso que dejó lanzado la mantiene abierta, la sesión termina
+  igual y libera sus reservas de rutas. Antes quedaba abierta mientras ese
+  proceso viviera.
+- En **Linux**, cada sub-agente lleva en su entorno una marca
+  (`JARAVI_PROCESS_TAG`) que heredan los procesos que lanza. Al matar la sesión,
+  o si algo bloquea su final, Jaravi busca en `/proc` lo que lleva esa marca y lo
+  detiene.
+- En **Windows y macOS** esa búsqueda aún no existe: la sesión termina, pero un
+  proceso que el sub-agente dejó suelto puede seguir vivo. Tampoco se encuentra
+  en Linux un proceso que borre su entorno al lanzarse.
 
 Hay además un **watchdog de inactividad** que detecta sesiones sin output y las
 marca como `WaitingInput` en vez de dejarlas colgadas en `Running` para siempre.

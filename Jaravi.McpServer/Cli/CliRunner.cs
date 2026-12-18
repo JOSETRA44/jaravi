@@ -650,7 +650,8 @@ public static class CliRunner
             },
             Task = task,
             Unattended = !args.Has("attended"),
-            TimeoutSec = args.GetInt("timeout", 1800),
+            // 0: the engine's Engine:DefaultTimeoutSeconds (the server's, when attached).
+            TimeoutSec = args.GetInt("timeout", 0),
             Labels = SplitList(args.Get("labels")),
             // Chaining and the claim registry existed only over MCP, which made the
             // instructions wrong for half their readers: they tell an agent to chain
