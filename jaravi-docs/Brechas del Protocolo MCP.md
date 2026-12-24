@@ -86,7 +86,7 @@ con el `requestId` de la llamada → vigilar los procesos del sub-agente
 > llegaba al kill. Se corrigió en 0.13.0 («Una espera cancelada ya no se
 > presenta como timeout»).
 
-> [!warning] Brecha abierta: el camino por defecto, stdio → hub
+> [!success] Camino por defecto, stdio → hub: cerrado en el relay
 > Por defecto `jaravi-mcp --stdio` no sirve las tools él mismo: es un relay
 > (`McpRelay`) hacia el hub por Streamable HTTP. El hub usa el transporte HTTP
 > del SDK en modo *stateless* (es el valor por defecto tanto en el preview como
@@ -99,14 +99,31 @@ con el `requestId` de la llamada → vigilar los procesos del sub-agente
 > - Cerrar la conexión HTTP de la llamada sí cancela: el sub-agente muere en
 >   0,2 s y queda `Killed` (`RequestAborted` de ASP.NET → `ct` del handler).
 >
-> Hoy el relay reenvía la notificación y mantiene abierto su POST. Por eso un
-> cliente stdio que cancela con el hub de por medio deja al sub-agente
-> corriendo. Arreglo pendiente: que el relay, al recibir
-> `notifications/cancelled`, aborte su POST en curso para ese `requestId`. El
-> relay completo no se pudo ejecutar en la VM de la medición: su política de
-> red bloquea las conexiones TCP salientes del proceso .NET. Por eso se midió
-> el tráfico HTTP equivalente y no el relay en sí. Los clientes que hablan HTTP
-> directamente con `/mcp` y abortan la petición sí están cubiertos.
+> **Arreglo:** el relay guarda un token de cancelación por cada petición que
+> tiene pendiente con el hub. Cuando el cliente envía `notifications/cancelled`,
+> aborta el POST de ese `requestId`, que es el mecanismo que se midió que
+> funciona, y no escribe respuesta para esa petición, como pide el spec. Sigue
+> reenviando la notificación, que es lo que necesitaría un hub con sesión.
+> No hubo que cambiar el modo del hub ni el protocolo interno. Las demás
+> peticiones en curso no se tocan, y una cancelación tardía o de un id
+> desconocido no hace nada.
+>
+> **Medido tras el arreglo** con `RelayCancellationTests`: el relay real
+> contra el transporte HTTP stateless real del SDK y las tools reales, con el
+> hub alojado en memoria (`TestServer`, sin sockets) y un motor de prueba que
+> respeta la cancelación como el real. Antes del arreglo la sesión no moría
+> en 10 s y el test fallaba. Después, en 5 ejecuciones, la sesión cancelada
+> queda `Killed` entre 3 y 5 ms después de la notificación, y la petición
+> cancelada no recibe respuesta. Una llamada concurrente del mismo cliente
+> sigue con su progreso y termina normal, y el relay sigue sirviendo y se
+> cierra limpio al cerrarse stdin.
+>
+> **Límite:** la variante del mismo test con Kestrel real por loopback y el
+> `HttpClient` de producción del relay no se puede ejecutar en la VM de la
+> medición, cuya política de red bloquea el TCP de los procesos .NET. Esa
+> variante queda en la suite para que la juzgue el CI en Windows, Linux y
+> macOS. Tampoco se repitió aquí la prueba con un proceso hub y un relay
+> reales, por la misma razón.
 
 ### Migración al SDK estable (2026-12-24)
 De `2.0.0-preview.1` a `2.4.1`, la última estable que aún publica `net8.0`. La
