@@ -514,7 +514,10 @@ las tuyas: acotadas al workdir que pasaste, y revisables después.
 ## Configuración
 
 ```text
-%APPDATA%\jaravi\        (Windows)      ~/.config/jaravi/   (Linux y macOS; $XDG_CONFIG_HOME/jaravi si está definido)
+%APPDATA%\jaravi\                       (Windows)
+~/.config/jaravi/                       (Linux)
+~/Library/Application Support/jaravi/   (macOS)
+$XDG_CONFIG_HOME/jaravi/                (Linux y macOS, si la variable está definida y es una ruta absoluta; en Windows se ignora)
   ├── agents.json        perfiles de sub-agente
   ├── appsettings.json   límites del motor y Scope Gate
   └── instances/<pid>.json
@@ -534,10 +537,12 @@ las tuyas: acotadas al workdir que pasaste, y revisables después.
 | `JARAVI_AGENTS` | Ruta a un `agents.json` concreto |
 | `JARAVI_NPM_ROOT` | Fija la raíz global de npm y evita sondearla (útil donde npm es lento) |
 
-En Linux y macOS la carpeta se crea aunque `~/.config` no exista todavía (una
-cuenta nueva de macOS no lo tiene). Antes, en ese caso, Jaravi escribía su
-configuración en una carpeta `jaravi/` dentro del directorio desde el que se
-lanzaba.
+En Linux y macOS la carpeta se crea aunque su padre no exista todavía. Antes, en
+ese caso, Jaravi escribía su configuración en una carpeta `jaravi/` dentro del
+directorio desde el que se lanzaba. En macOS el defecto no es `~/.config`: es
+`~/Library/Application Support/jaravi/`, donde ya escribía la 0.13.0, y no se
+mueve; solo `$XDG_CONFIG_HOME` lo cambia. Si lo defines en una Mac después de
+haber usado Jaravi, copia tu `agents.json` a la carpeta nueva.
 
 Si el puerto está ocupado, el servidor cae a uno efímero y lo anuncia en el
 banner de stderr y en `/api/instances`, en vez de fallar. Eso permite instancias

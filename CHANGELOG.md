@@ -16,6 +16,16 @@ recoge lo que aún no se ha publicado.
   por defecto también), y un proceso en segundo plano que Jaravi no puede
   encontrar se avisa en el log como posiblemente vivo, en vez de callarse.
 
+### Correcciones
+- En macOS, `$XDG_CONFIG_HOME` se ignoraba: la configuración iba siempre a
+  `~/Library/Application Support/jaravi/`, aunque el README prometía
+  `$XDG_CONFIG_HOME/jaravi/` (lo detectó el CI de macOS). Ahora, si la variable
+  está definida y es una ruta absoluta, manda en macOS igual que en Linux. Sin
+  la variable, macOS sigue en `~/Library/Application Support/jaravi/`, la
+  carpeta donde ya escribe la 0.13.0; no se mueve nada. Linux y Windows no
+  cambian. Quien defina `XDG_CONFIG_HOME` en una Mac con config previa debe
+  copiar su `agents.json` a la carpeta nueva.
+
 ## 0.13.0 — 2026-12-17
 
 ### Linux y macOS de fábrica
@@ -65,5 +75,7 @@ recoge lo que aún no se ha publicado.
   devolvía `timedOut: true` y dejaba corriendo al sub-agente que debía detener.
 - En Linux y macOS, si `~/.config` no existía, la configuración (`agents.json`,
   `hub.json`, `hub.db`) se escribía en una carpeta `jaravi/` dentro del
-  directorio desde el que se lanzaba Jaravi. Ahora va siempre a
-  `~/.config/jaravi/` (o `$XDG_CONFIG_HOME/jaravi/`).
+  directorio desde el que se lanzaba Jaravi. Ahora va siempre a la carpeta de
+  configuración del sistema (en Linux `~/.config/jaravi/` o
+  `$XDG_CONFIG_HOME/jaravi/`; en macOS `~/Library/Application Support/jaravi/`,
+  y `$XDG_CONFIG_HOME` no se respetaba hasta la siguiente versión).

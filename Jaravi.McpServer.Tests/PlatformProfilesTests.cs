@@ -193,6 +193,46 @@ public class DoctorLaunchProbeTests
 [Collection(ProcessGlobalCollection.Name)]
 public class UserConfigDirTests
 {
+    private const string MacDefault = "/Users/ana/Library/Application Support";
+
+    [Fact]
+    public void On_macos_an_absolute_xdg_config_home_wins_over_application_support()
+    {
+        // .NET ignores XDG_CONFIG_HOME on macOS, but the README promises it.
+        var xdg = Path.Combine(Path.GetTempPath(), "custom-cfg"); // absolute on every OS
+        Assert.Equal(Path.Combine(xdg, "jaravi"),
+            JaraviConfig.ResolveUserConfigDir(xdg, MacDefault, macOS: true));
+    }
+
+    [Fact]
+    public void On_macos_without_xdg_the_config_stays_where_0_13_0_wrote_it()
+    {
+        // Moving the default would orphan the config of everyone already using a Mac.
+        var expected = Path.Combine(MacDefault, "jaravi");
+        Assert.Equal(expected, JaraviConfig.ResolveUserConfigDir(null, MacDefault, macOS: true));
+        Assert.Equal(expected, JaraviConfig.ResolveUserConfigDir("", MacDefault, macOS: true));
+        Assert.Equal(expected, JaraviConfig.ResolveUserConfigDir("  ", MacDefault, macOS: true));
+    }
+
+    [Fact]
+    public void A_relative_xdg_config_home_is_ignored_as_the_xdg_spec_says()
+    {
+        // A relative path would resolve against whatever directory Jaravi was
+        // started from, the very defect the absolute-path fix removed.
+        Assert.Equal(Path.Combine(MacDefault, "jaravi"),
+            JaraviConfig.ResolveUserConfigDir("cfg", MacDefault, macOS: true));
+    }
+
+    [Fact]
+    public void Outside_macos_the_platform_folder_is_used_unchanged()
+    {
+        // Linux: .NET already honours XDG_CONFIG_HOME inside this folder.
+        // Windows: XDG does not apply.
+        var xdg = Path.Combine(Path.GetTempPath(), "custom-cfg");
+        Assert.Equal(Path.Combine("/home/ana/.config", "jaravi"),
+            JaraviConfig.ResolveUserConfigDir(xdg, "/home/ana/.config", macOS: false));
+    }
+
     [UnixFact]
     public void The_config_dir_is_absolute_even_before_the_xdg_folder_exists()
     {
