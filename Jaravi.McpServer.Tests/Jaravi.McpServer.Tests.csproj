@@ -11,6 +11,9 @@
 
   <ItemGroup>
     <PackageReference Include="coverlet.collector" Version="6.0.0" />
+    <!-- In-memory ASP.NET Core server: the relay tests run the SDK's real HTTP
+         transport without sockets (the sandboxed dev VM blocks .NET TCP). -->
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="8.0.34" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.5.3" />

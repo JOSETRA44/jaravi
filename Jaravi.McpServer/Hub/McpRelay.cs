@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -18,12 +19,36 @@ namespace Jaravi.McpServer.Hub;
 /// relay replays the client's original initialize to open a new one and retries,
 /// so the agent never sees the restart.
 /// </summary>
-public sealed class McpRelay(HubInfo hub)
+public sealed class McpRelay
 {
     private readonly SemaphoreSlim _stdout = new(1, 1);
     private readonly SemaphoreSlim _reinit = new(1, 1);
-    private readonly HttpClient _http = HubLauncher.CreateClient(hub, Timeout.InfiniteTimeSpan);
-    private HubInfo _hub = hub;
+    private readonly HttpClient _http;
+    private readonly TextReader _input;
+    private readonly Stream _output;
+    /// <summary>The client's requests still waiting on the hub, by JSON-RPC id, so a cancel can abort them.</summary>
+    private readonly ConcurrentDictionary<string, CancellationTokenSource> _inFlight = new();
+    private readonly Func<CancellationToken, Task<HubInfo>> _restartHub;
+    private HubInfo _hub;
+
+    /// <summary>The relay an MCP client launches: the process's own stdin/stdout to the hub.</summary>
+    public McpRelay(HubInfo hub)
+        : this(hub, HubLauncher.CreateClient(hub, Timeout.InfiniteTimeSpan),
+               new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false)), Console.OpenStandardOutput(),
+               ct => HubLauncher.EnsureAsync(TimeSpan.FromSeconds(20), ct))
+    {
+    }
+
+    /// <summary>Same relay over explicit endpoints, so tests can drive it against an in-memory hub.</summary>
+    internal McpRelay(HubInfo hub, HttpClient http, TextReader input, Stream output,
+        Func<CancellationToken, Task<HubInfo>> restartHub)
+    {
+        _hub = hub;
+        _restartHub = restartHub;
+        _http = http;
+        _input = input;
+        _output = output;
+    }
     private string? _sessionId;
     private string? _protocolVersion;
     private string? _initializeLine;
@@ -35,10 +60,9 @@ public sealed class McpRelay(HubInfo hub)
 
     public async Task<int> RunAsync(CancellationToken ct)
     {
-        var stdin = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
         var inflight = new List<Task>();
 
-        while (await stdin.ReadLineAsync(ct) is { } line)
+        while (await _input.ReadLineAsync(ct) is { } line)
         {
             if (string.IsNullOrWhiteSpace(line)) continue;
             JsonNode? msg;
@@ -55,6 +79,7 @@ public sealed class McpRelay(HubInfo hub)
                 continue;
             }
             if (method == "notifications/initialized") _initializedLine = line;
+            if (method == "notifications/cancelled") CancelInFlight(msg?["params"]?["requestId"]);
 
             inflight.RemoveAll(t => t.IsCompleted);
             inflight.Add(ForwardAsync(line, msg!, isInitialize: false, ct));
@@ -76,9 +101,52 @@ public sealed class McpRelay(HubInfo hub)
         return 0;
     }
 
+    /// <summary>
+    /// The client's cancellation, made real for the hub.
+    ///
+    /// The hub serves MCP statelessly: each POST is handled on its own, so the
+    /// notifications/cancelled forwarded as one more POST never reaches the call it
+    /// names (measured: 202, and the sub-agent still Running 10 s later). What the
+    /// hub does see is its request being aborted — that cancels the tool's token,
+    /// and run_agent kills its session (0.2 s, also measured). So the relay aborts
+    /// the POST it holds for that request id. The notification is still forwarded,
+    /// which is what a stateful hub would need.
+    /// </summary>
+    private void CancelInFlight(JsonNode? requestId)
+    {
+        if (requestId is not null && _inFlight.TryGetValue(requestId.ToJsonString(), out var call))
+        {
+            try { call.Cancel(); }
+            catch (ObjectDisposedException) { /* finished while the cancel was on its way */ }
+        }
+    }
+
     private async Task ForwardAsync(string line, JsonNode msg, bool isInitialize, CancellationToken ct)
     {
         var id = msg["id"]?.DeepClone();
+        // Requests (an id and a method) can be cancelled by the client; responses and
+        // notifications cannot. Registered before the first await, so a cancel that
+        // arrives right behind its request always finds it.
+        var key = id is not null && msg["method"] is not null ? id.ToJsonString() : null;
+        using var call = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        if (key is not null) _inFlight[key] = call;
+        try
+        {
+            await ForwardCoreAsync(line, id, isInitialize, call.Token);
+        }
+        catch (Exception) when (call.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            // Cancelled by the client: the spec says not to answer a cancelled request,
+            // and an abandoned POST is not a hub failure worth reporting.
+        }
+        finally
+        {
+            if (key is not null) _inFlight.TryRemove(new KeyValuePair<string, CancellationTokenSource>(key, call));
+        }
+    }
+
+    private async Task ForwardCoreAsync(string line, JsonNode? id, bool isInitialize, CancellationToken ct)
+    {
         for (var attempt = 0; attempt < 2; attempt++)
         {
             try
@@ -95,12 +163,16 @@ public sealed class McpRelay(HubInfo hub)
                 await RelayResponseAsync(response, isInitialize, ct);
                 return;
             }
+            catch (Exception) when (ct.IsCancellationRequested)
+            {
+                throw; // a cancelled call: not a dead hub to restart, not an error to report
+            }
             catch (HttpRequestException ex) when (attempt == 0)
             {
                 // Hub process gone: start a new one and reopen our session on it.
                 try
                 {
-                    _hub = await HubLauncher.EnsureAsync(TimeSpan.FromSeconds(20), ct);
+                    _hub = await _restartHub(ct);
                     if (!isInitialize && _initializeLine is not null) await ReinitializeAsync(ct);
                     continue;
                 }
@@ -215,10 +287,9 @@ public sealed class McpRelay(HubInfo hub)
         await _stdout.WaitAsync();
         try
         {
-            var stdout = Console.OpenStandardOutput();
             var bytes = Encoding.UTF8.GetBytes(line + "\n");
-            await stdout.WriteAsync(bytes);
-            await stdout.FlushAsync();
+            await _output.WriteAsync(bytes);
+            await _output.FlushAsync();
         }
         finally { _stdout.Release(); }
     }

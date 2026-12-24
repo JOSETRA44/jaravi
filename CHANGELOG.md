@@ -27,6 +27,13 @@ recoge lo que aún no se ha publicado.
   encontrar se avisa en el log como posiblemente vivo, en vez de callarse.
 
 ### Correcciones
+- Cancelar una llamada desde un cliente MCP ya detiene al sub-agente también en
+  el camino por defecto (cliente → `jaravi-mcp` por stdio → hub). El hub atiende
+  cada petición HTTP por separado, así que el `notifications/cancelled` que el
+  relay reenviaba nunca llegaba a la llamada en curso, y el sub-agente seguía
+  corriendo. Ahora el relay aborta la petición HTTP de esa llamada, el hub lo
+  ve y `run_agent` mata la sesión. Las demás llamadas en curso no se tocan, y
+  la llamada cancelada no recibe respuesta, como pide el spec.
 - En macOS, `$XDG_CONFIG_HOME` se ignoraba: la configuración iba siempre a
   `~/Library/Application Support/jaravi/`, aunque el README prometía
   `$XDG_CONFIG_HOME/jaravi/` (lo detectó el CI de macOS). Ahora, si la variable
