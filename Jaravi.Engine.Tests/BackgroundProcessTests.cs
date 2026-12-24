@@ -77,6 +77,24 @@ public class BackgroundProcessTests : IAsyncLifetime
         Assert.Contains(Log(s.SessionId), l => l.Contains("background process") && l.Contains(pid.ToString()));
     }
 
+    [MacOSFact]
+    public async Task On_macos_a_background_process_it_cannot_find_is_reported_as_possibly_still_running()
+    {
+        // The honest limit: only /proc lets Jaravi find a process the agent left
+        // behind, so on a Mac the session ends but the process may live on. What
+        // must hold is that the log says so, instead of claiming it was stopped
+        // or saying nothing, which would leave the caller believing the machine
+        // is clean.
+        var s = await _manager.SpawnAsync(Request("bg-exits"));
+        var result = await _manager.AwaitSessionAsync(s.SessionId, TimeSpan.FromSeconds(15));
+        RememberBackgroundPid(s.SessionId);
+
+        Assert.Equal(SessionState.Completed, result.Snapshot.State);
+        var log = Log(s.SessionId);
+        Assert.Contains(log, l => l.Contains("may") && l.Contains("still be running"));
+        Assert.DoesNotContain(log, l => l.Contains("stopped it so the session can end") || l.Contains("also stopped"));
+    }
+
     [LinuxFact]
     public async Task A_timeout_kill_also_stops_what_the_agent_orphaned_and_frees_its_claims()
     {

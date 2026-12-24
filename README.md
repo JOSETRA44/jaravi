@@ -40,8 +40,12 @@ jaravi run --agent codex --task "audita src/ y lista los fallos"
 **Plataformas:** Windows, Linux y macOS. Los perfiles de fábrica traen la línea
 de lanzamiento de cada sistema y Jaravi elige la que toca al cargar
 `agents.json`, así que no hay que editar nada para empezar. El CI compila y
-ejecuta los tests en Windows y en Linux en cada cambio. En macOS no hay CI: usa
-las mismas líneas que Linux, pero no se ha probado en una Mac. Detalles en
+ejecuta los tests en Windows, Linux y macOS (runner de GitHub con Apple
+silicon) en cada cambio; en Linux y macOS también empaqueta la herramienta, la
+instala desde cero y la arranca. Límites: ningún CI usa CLIs de agentes reales
+(Claude Code, Codex…), solo procesos de prueba, y Jaravi no
+sabe encontrar ni detener lo que un sub-agente deja en segundo plano (solo en
+Linux; ver [Garantías anti-colapso](#garantías-anti-colapso)). Detalles en
 [Diferencias por plataforma](#diferencias-por-plataforma).
 
 **In English:** Jaravi is a .NET command-line tool and MCP server that runs
@@ -348,6 +352,31 @@ Qué hacen los perfiles de fábrica en Linux y macOS: los dos demos usan
 nombre del comando que instala su paquete npm. `claude` es igual en los tres
 sistemas.
 
+**Qué está probado en cada sistema** (CI en cada cambio, ver
+[Desarrollo](#desarrollo)):
+
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| Compila y pasa las dos suites de tests | sí | sí | sí |
+| Dashboard (WPF) | sí | no aplica | no aplica |
+| Paquete instalado desde cero y arrancado | solo instala, al publicar | sí | sí |
+| Procesos reales de prueba (spawn, timeout, kill del árbol, salida masiva) | `cmd.exe` | `/bin/sh` | `/bin/sh` |
+| Detener lo que el sub-agente dejó en segundo plano | no | sí | no |
+| CLIs de agentes reales (Claude Code, Codex…) | no automatizado | no automatizado | no automatizado |
+
+- **Procesos huérfanos.** Si un sub-agente lanza algo en segundo plano y luego
+  sale o lo matan, esa sesión termina igual (espera como mucho 2 s a su salida)
+  y libera sus reservas de rutas. Pero solo en Linux Jaravi encuentra ese
+  proceso y lo detiene; en Windows y macOS puede seguir vivo, y el log de la
+  sesión lo dice (`may still be running`). En macOS lo comprueba un test.
+- **Mayúsculas en rutas.** El Scope Gate compara sin distinguirlas en Windows y
+  macOS, porque su sistema de ficheros por defecto tampoco las distingue; en un
+  volumen APFS sensible a mayúsculas se compararía con demasiada holgura. En
+  Linux se distinguen.
+- **Lo que no cubre el CI de macOS:** los CLIs de agentes reales (necesitan
+  cuentas y claves), el arranque automático del hub detrás de un terminal que se
+  cierra, y las versiones de macOS distintas de la del runner de GitHub.
+
 `jaravi doctor` dice qué perfiles pueden arrancar en esta máquina. Para cada uno
 que no puede, explica por qué: el comando no está en el `PATH`, la ruta no
 existe, o el intérprete (`node`) está pero el script que ejecutaría no. También
@@ -471,7 +500,8 @@ la URL exacta, que es crítico cuando el puerto cae a uno efímero:
   Linux, además, Jaravi encuentra esos procesos (aunque ya no cuelguen del
   sub-agente) y los detiene, igual que al matar la sesión. En Windows y macOS
   todavía no sabe encontrarlos: la sesión termina, pero ese proceso puede seguir
-  vivo.
+  vivo, y el log de la sesión lo avisa (`may still be running`). Lo hace por la
+  etiqueta de entorno de `/proc`, que macOS y Windows no tienen.
 - **Logs sanitizados** sin secuencias ANSI, para que lo almacenado sea texto
   determinista y comparable.
 - **Nada corre invisible**: toda sesión es listable, inspeccionable y matable.
@@ -484,7 +514,10 @@ las tuyas: acotadas al workdir que pasaste, y revisables después.
 ## Configuración
 
 ```text
-%APPDATA%\jaravi\        (Windows)      ~/.config/jaravi/   (Linux y macOS; $XDG_CONFIG_HOME/jaravi si está definido)
+%APPDATA%\jaravi\                       (Windows)
+~/.config/jaravi/                       (Linux)
+~/Library/Application Support/jaravi/   (macOS)
+$XDG_CONFIG_HOME/jaravi/                (Linux y macOS, si la variable está definida y es una ruta absoluta; en Windows se ignora)
   ├── agents.json        perfiles de sub-agente
   ├── appsettings.json   límites del motor y Scope Gate
   └── instances/<pid>.json
@@ -504,10 +537,12 @@ las tuyas: acotadas al workdir que pasaste, y revisables después.
 | `JARAVI_AGENTS` | Ruta a un `agents.json` concreto |
 | `JARAVI_NPM_ROOT` | Fija la raíz global de npm y evita sondearla (útil donde npm es lento) |
 
-En Linux y macOS la carpeta se crea aunque `~/.config` no exista todavía (una
-cuenta nueva de macOS no lo tiene). Antes, en ese caso, Jaravi escribía su
-configuración en una carpeta `jaravi/` dentro del directorio desde el que se
-lanzaba.
+En Linux y macOS la carpeta se crea aunque su padre no exista todavía. Antes, en
+ese caso, Jaravi escribía su configuración en una carpeta `jaravi/` dentro del
+directorio desde el que se lanzaba. En macOS el defecto no es `~/.config`: es
+`~/Library/Application Support/jaravi/`, donde ya escribía la 0.13.0, y no se
+mueve; solo `$XDG_CONFIG_HOME` lo cambia. Si lo defines en una Mac después de
+haber usado Jaravi, copia tu `agents.json` a la carpeta nueva.
 
 Si el puerto está ocupado, el servidor cae a uno efímero y lo anuncia en el
 banner de stderr y en `/api/instances`, en vez de fallar. Eso permite instancias
@@ -526,12 +561,15 @@ dotnet run --project Jaravi.Dashboard          # GUI observadora (WPF, solo Wind
 En Linux y macOS, compila y prueba los dos proyectos de tests en vez de la
 solución: el Dashboard es WPF y solo compila para Windows. Los tests que
 dependen de `cmd.exe` o de rutas con letra de unidad salen como *skipped* fuera
-de Windows; el resto usa `/bin/sh` como proceso hijo.
+de Windows; los que dependen de `/proc` solo corren en Linux, y los propios de
+macOS (sistema de ficheros por defecto, aviso de procesos que no se pueden
+detener) solo en macOS. El resto usa `/bin/sh` como proceso hijo. Cada *skip*
+dice su motivo en el informe de tests.
 
 **Integración continua.** [`ci.yml`](.github/workflows/ci.yml) corre en cada
 push y pull request: en Windows compila la solución entera y ejecuta todos los
-tests; en Linux ejecuta las mismas suites y además empaqueta la herramienta, la
-instala y la arranca. Las restauraciones usan los `packages.lock.json`
+tests; en Linux y en macOS (job `macos`, runner con Apple silicon) ejecuta las
+mismas suites y además empaqueta la herramienta, la instala y la arranca. Las restauraciones usan los `packages.lock.json`
 (`--locked-mode`), y `Directory.Build.props` hace que una vulnerabilidad alta o
 crítica en cualquier dependencia, directa o transitiva, rompa el build. Si
 cambias un `PackageReference`, ejecuta `dotnet restore` y commitea los lock

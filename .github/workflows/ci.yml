@@ -11,6 +11,11 @@
 #            Runs the same suites: process tests use /bin/sh instead of cmd.exe,
 #            and the few tests whose subject only exists on Windows report as
 #            skipped. Also packs the tool, installs it and starts it.
+#   macos    Same steps as linux on a hosted Mac (Apple silicon), so "it also
+#            runs on macOS" is checked on every change instead of assumed from
+#            Linux. Tests whose subject is Linux-only (/proc) are skipped with
+#            that reason; the macOS-only ones (case-insensitive default file
+#            system, orphan reporting) run here.
 #
 # Reproducibility: restores run in locked mode against the committed
 # packages.lock.json files, and Directory.Build.props turns high/critical
@@ -141,6 +146,79 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-results-linux
+          path: TestResults
+          if-no-files-found: warn
+          retention-days: 14
+
+  macos:
+    name: Build and test (macOS), pack smoke test
+    runs-on: macos-latest
+    # Hosted Macs start slower and run the process tests slower than Linux.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 8.0.x
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+
+      - name: Show toolchain
+        run: |
+          dotnet --info
+          uname -m
+          sw_vers
+
+      # Same reason as on Linux: the WPF Dashboard only builds for Windows, so
+      # the test projects are restored instead of the solution.
+      - name: Restore (locked)
+        run: |
+          dotnet restore Jaravi.Engine.Tests/Jaravi.Engine.Tests.csproj --locked-mode
+          dotnet restore Jaravi.McpServer.Tests/Jaravi.McpServer.Tests.csproj --locked-mode
+
+      - name: Build
+        run: |
+          dotnet build Jaravi.Engine.Tests/Jaravi.Engine.Tests.csproj -c Release --no-restore
+          dotnet build Jaravi.McpServer.Tests/Jaravi.McpServer.Tests.csproj -c Release --no-restore
+
+      - name: Test engine
+        run: >
+          dotnet test Jaravi.Engine.Tests/Jaravi.Engine.Tests.csproj -c Release --no-build
+          --logger "trx;LogFileName=engine.trx" --results-directory TestResults
+          --blame-hang-timeout 5m --blame-hang-dump-type none
+
+      - name: Test MCP server
+        run: >
+          dotnet test Jaravi.McpServer.Tests/Jaravi.McpServer.Tests.csproj -c Release --no-build
+          --logger "trx;LogFileName=mcp.trx" --results-directory TestResults
+          --blame-hang-timeout 5m --blame-hang-dump-type none
+
+      # `dotnet tool install` creates an apphost (jaravi-mcp) that must find the
+      # .NET runtime on its own; running it by that name from a fresh tool path
+      # and package source is what a user does. If setup-dotnet did not export
+      # DOTNET_ROOT, it is taken from where `dotnet` says its runtime lives, and
+      # printed so a failure here is diagnosable from the log.
+      - name: Pack, install and start the tool
+        run: |
+          set -euo pipefail
+          if [ -z "${DOTNET_ROOT:-}" ]; then
+            runtime_dir="$(dotnet --list-runtimes | awk '/^Microsoft.NETCore.App 8\./ { print $3; exit }' | tr -d '[]')"
+            export DOTNET_ROOT="$(cd "$runtime_dir/../.." && pwd)"
+          fi
+          echo "DOTNET_ROOT=$DOTNET_ROOT"
+          dotnet pack Jaravi.McpServer/Jaravi.McpServer.csproj -c Release --no-restore -o "$RUNNER_TEMP/nupkg" -p:Version=0.0.0-ci
+          dotnet tool install --tool-path "$RUNNER_TEMP/tool" --add-source "$RUNNER_TEMP/nupkg" Jaravi.McpServer --version 0.0.0-ci
+          "$RUNNER_TEMP/tool/jaravi-mcp" --version
+          "$RUNNER_TEMP/tool/jaravi-mcp" --help > /dev/null
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-macos
           path: TestResults
           if-no-files-found: warn
           retention-days: 14

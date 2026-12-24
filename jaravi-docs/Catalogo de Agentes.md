@@ -40,7 +40,12 @@ Verificado en Linux el 2026-12-12:
 | `claude`, `codex`, `antigravity` | 🔵 Jaravi resuelve y lanza el binario real desde el `PATH` (probado con `--version`/`--help`, sin tarea real para no gastar) |
 | `copilot`, `opencode`, `gemini`, `qwen`, `deepcode`, `mimo` | 🔵 nombre del binario comprobado en el registro npm (`npm view <paquete> bin`); no instalados en la máquina de prueba |
 
-macOS usa las mismas líneas que Linux; no se ha probado en una Mac.
+macOS usa las mismas líneas que Linux. El CI (job `macos`, runner de GitHub con
+Apple silicon) ejecuta las suites con procesos `/bin/sh` y comprueba que el
+paquete se instala y arranca; ningún CLI de agente real (`claude`, `codex`…) se
+ha lanzado en una Mac. Y los procesos que un sub-agente deja en segundo plano
+no se detienen en macOS (solo en Linux): la sesión termina y el log avisa de
+que pueden seguir vivos.
 
 ## Patrón universal descubierto
 

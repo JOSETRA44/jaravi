@@ -30,8 +30,25 @@ public static class JaraviConfig
     /// whatever directory Jaravi was started from, and two processes started from
     /// different directories could not find each other's hub.
     /// </summary>
-    public static string UserConfigDir => Path.Combine(
-        ProfilePaths.Folder(Environment.SpecialFolder.ApplicationData), "jaravi");
+    /// <remarks>
+    /// $XDG_CONFIG_HOME/jaravi when that variable holds an absolute path, on every
+    /// system but Windows. .NET honours it by itself on Linux but not on macOS,
+    /// where the ApplicationData folder is always ~/Library/Application Support;
+    /// the macOS case is therefore resolved here. Without the variable macOS keeps
+    /// ~/Library/Application Support/jaravi, where 0.13.0 already wrote its config.
+    /// </remarks>
+    public static string UserConfigDir => ResolveUserConfigDir(
+        Environment.GetEnvironmentVariable("XDG_CONFIG_HOME"),
+        ProfilePaths.Folder(Environment.SpecialFolder.ApplicationData),
+        OperatingSystem.IsMacOS());
+
+    /// <summary>The pure rule behind <see cref="UserConfigDir"/>, separated so it can be tested on any OS.</summary>
+    internal static string ResolveUserConfigDir(string? xdgConfigHome, string applicationData, bool macOS) =>
+        Path.Combine(
+            macOS && !string.IsNullOrWhiteSpace(xdgConfigHome) && Path.IsPathFullyQualified(xdgConfigHome)
+                ? xdgConfigHome
+                : applicationData,
+            "jaravi");
 
     /// <summary>
     /// First run seeds an editable copy of the package defaults. Best-effort: a
