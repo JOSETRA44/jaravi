@@ -44,26 +44,77 @@ estado y conteo de líneas. Esto es exactamente lo que habría evitado que
 Antigravity percibiera un "hang" — muchos clientes MCP resetean su propio
 timeout al recibir progreso.
 
-### 3. Cancelación no debe dejar huérfanos — aplicado, con caveat honesto
-`run_agent` ahora captura `OperationCanceledException` cuando el *cliente*
+### 3. Cancelación no debe dejar huérfanos — aplicado; medido el 2026-12-24
+`run_agent` captura `OperationCanceledException` cuando el *cliente*
 cancela la llamada (no cuando `maxWaitSec` simplemente se agota — eso es un
 camino distinto y deliberado que deja la sesión viva) y mata el árbol de
 procesos antes de propagar la cancelación.
 
-> [!warning] No confirmado end-to-end en stdio con el SDK preview
-> El formato del mensaje de cancelación (`notifications/cancelled`,
-> `CancelledNotificationParams.RequestId`) coincide exactamente con lo que
-> documenta el propio SDK, que además afirma explícitamente que los parámetros
-> `CancellationToken` "respetan" esa notificación. Pero en 4 rondas de prueba
-> en vivo (tras resolver varios bugs de mi propio arnés de PowerShell:
-> `StreamReader.Peek()` bloqueante, `Task.Run` con overload ambiguo, lecturas
-> concurrentes sobre el mismo stream), la sesión de prueba siguió `Running`
-> 15s después de cancelar — sin señal de que el `ct` del handler se cancelara.
-> Es un paquete **preview** (`2.0.0-preview.1`); lo más probable es que la
-> documentación XML ya describa el spec pero el wiring en runtime para
-> transporte stdio aún no esté completo. El código de Jaravi es correcto y
-> queda listo para cuando el SDK madure (y protege ya el camino HTTP, donde
-> `RequestAborted` de ASP.NET es un mecanismo maduro e independiente de MCP).
+Lo que sigue se midió en Linux con JSON-RPC crudo (un script que escribe y lee
+líneas en los pipes del servidor), configuración aislada (`XDG_CONFIG_HOME`
+propio, `JARAVI_AGENTS` con un perfil `/bin/sh -c "echo started; sleep 127"`).
+Procedimiento: `initialize` → `notifications/initialized` → `tools/call
+run_agent` con `_meta.progressToken` y `maxWaitSec: 60` → esperar las
+notificaciones de progreso de t=0, 5 y 10 s → enviar `notifications/cancelled`
+con el `requestId` de la llamada → vigilar los procesos del sub-agente
+(`pgrep`) y pedir `list_sessions`.
+
+> [!success] stdio con motor propio: la cancelación se propaga y mata la sesión
+> `jaravi-mcp --stdio` con `JARAVI_HUB=off` (o cuando no hay hub), SDK estable
+> `ModelContextProtocol.AspNetCore 2.4.1`: el `sh` del sub-agente y su `sleep`
+> desaparecen 0,2 s después de la notificación; `list_sessions` da
+> `state:"Killed"`, `exitCode:137`; el servidor no responde a la petición
+> cancelada, como pide el spec. En el log del servidor, la
+> `OperationCanceledException` sale del `catch` de `run_agent` que hace el kill.
+> El resultado es el mismo con el SDK preview `2.0.0-preview.1` sobre el mismo
+> código.
+
+> [!info] Por qué esta nota decía antes lo contrario
+> La versión anterior de esta nota (4 rondas con un arnés de PowerShell, sesión
+> aún `Running` 15 s después de cancelar) culpaba al SDK preview. La causa
+> estaba en Jaravi. La misma prueba sobre el árbol anterior al commit `3eac100`
+> (2026-12-12), con el mismo SDK preview, reproduce el síntoma: la sesión sigue
+> `Running`. El SDK sí cancelaba el `ct`, pero
+> `SessionManager.AwaitSessionAsync` devolvía esa cancelación como un timeout,
+> así que el bucle de espera de `run_agent` seguía hasta `maxWaitSec` y nunca
+> llegaba al kill. Se corrigió en 0.13.0 («Una espera cancelada ya no se
+> presenta como timeout»).
+
+> [!warning] Brecha abierta: el camino por defecto, stdio → hub
+> Por defecto `jaravi-mcp --stdio` no sirve las tools él mismo: es un relay
+> (`McpRelay`) hacia el hub por Streamable HTTP. El hub usa el transporte HTTP
+> del SDK en modo *stateless* (es el valor por defecto tanto en el preview como
+> en 2.4.1: no hay `Mcp-Session-Id`), así que cada POST es independiente.
+> Medido reproduciendo el tráfico del relay contra un hub real (los mismos
+> `POST /mcp` con bearer, `MCP-Protocol-Version` y cabeceras `X-Jaravi-*`), con
+> el mismo resultado en ambas versiones del SDK:
+> - `notifications/cancelled` en su propio POST → `202`, pero la sesión sigue
+>   `Running` 10 s después: la notificación no llega a la petición en curso.
+> - Cerrar la conexión HTTP de la llamada sí cancela: el sub-agente muere en
+>   0,2 s y queda `Killed` (`RequestAborted` de ASP.NET → `ct` del handler).
+>
+> Hoy el relay reenvía la notificación y mantiene abierto su POST. Por eso un
+> cliente stdio que cancela con el hub de por medio deja al sub-agente
+> corriendo. Arreglo pendiente: que el relay, al recibir
+> `notifications/cancelled`, aborte su POST en curso para ese `requestId`. El
+> relay completo no se pudo ejecutar en la VM de la medición: su política de
+> red bloquea las conexiones TCP salientes del proceso .NET. Por eso se midió
+> el tráfico HTTP equivalente y no el relay en sí. Los clientes que hablan HTTP
+> directamente con `/mcp` y abortan la petición sí están cubiertos.
+
+### Migración al SDK estable (2026-12-24)
+De `2.0.0-preview.1` a `2.4.1`, la última estable que aún publica `net8.0`. La
+2.5.0 solo publica `net10.0` y `net11.0` en `ModelContextProtocol.AspNetCore`,
+así que exigiría subir el framework de la herramienta. No hubo cambios de API
+que tocar en el código, pero sí uno de comportamiento: los valores por defecto
+de serialización del SDK (`McpJsonUtilities.DefaultOptions`, que se aplican a
+los argumentos y resultados de las tools) dejaron de omitir los `null`. Sin
+corregirlo, cada resultado habría ganado campos vacíos como `"exitCode":null`
+o `"queuedBehind":null`. `McpToolJson` restaura esa omisión para las tools, y
+`ToolResultJsonTests` la comprueba con una llamada real servidor↔cliente del
+SDK. Comparadas con el preview, las 24 definiciones de `tools/list` coinciden
+campo a campo; solo cambia el orden, que ahora es el de declaración, y
+desaparecen los campos experimentales `cacheScope`/`ttlMs` del resultado.
 
 ### Descubrimiento colateral: el SDK despacha peticiones en paralelo
 Verificado en la investigación: un `list_sessions` respondió en <1s mientras

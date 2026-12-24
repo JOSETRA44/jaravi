@@ -178,8 +178,10 @@ if (!useStdio)
 // Without it, agents saw eleven bare tools that spawn other AI agents and
 // refused or ignored them; see JaraviInstructions for the reasoning.
 var mcpBuilder = builder.Services.AddMcpServer(options => options.ServerInstructions = JaraviInstructions.Text)
-    .WithTools<JaraviTools>()
-    .WithTools<TeamTools>()
+    // Tool results keep omitting null fields, as they did before the stable SDK
+    // dropped that default; see McpToolJson.
+    .WithTools<JaraviTools>(McpToolJson.Options)
+    .WithTools<TeamTools>(McpToolJson.Options)
     .WithResources<JaraviResources>()
     // JaraviPrompts is static, so WithPrompts<T>() can't take it (CS0718 — C# forbids
     // a static type as a generic argument); FromAssembly discovers it by attribute.

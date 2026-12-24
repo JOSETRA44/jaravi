@@ -6,6 +6,16 @@ recoge lo que aún no se ha publicado.
 
 ## Sin publicar
 
+### Dependencias
+- El SDK de MCP sale de preview: `ModelContextProtocol.AspNetCore`
+  `2.0.0-preview.1` → `2.4.1`, la última estable que aún publica `net8.0` (la
+  2.5.0 solo publica `net10.0`/`net11.0`). Las tools, sus anotaciones, el
+  progreso y los transportes stdio y HTTP no cambian. El SDK estable dejó de
+  omitir los campos `null` en los resultados de las tools; Jaravi los sigue
+  omitiendo, así que la respuesta que lee un cliente es la misma de antes.
+  `tools/list` sale ahora en orden de declaración y ya no lleva los campos
+  experimentales `cacheScope`/`ttlMs` del preview.
+
 ### Integración continua
 - El CI corre también en macOS (job `macos`, runner de GitHub con Apple
   silicon): restaura en modo bloqueado, compila, ejecuta las dos suites y

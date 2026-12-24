@@ -27,8 +27,8 @@ public class McpSurfaceContractTests
     {
         var services = new ServiceCollection();
         services.AddMcpServer(options => options.ServerInstructions = JaraviInstructions.Text)
-            .WithTools<JaraviTools>()
-            .WithTools<TeamTools>()
+            .WithTools<JaraviTools>(McpToolJson.Options)
+            .WithTools<TeamTools>(McpToolJson.Options)
             .WithResources<JaraviResources>()
             .WithPromptsFromAssembly(typeof(JaraviPrompts).Assembly);
         return services.BuildServiceProvider();
