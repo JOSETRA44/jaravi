@@ -68,6 +68,21 @@ public class ScopeGateTests : IDisposable
         Assert.Throws<ScopeGateException>(() => Gate(allowed).ValidateWorkdir(other));
     }
 
+    [MacOSFact]
+    public void On_the_default_macos_file_system_a_path_that_differs_only_in_case_is_the_same_directory_and_is_accepted()
+    {
+        // PathScope compares case-insensitively on macOS because the default APFS
+        // volume does. Pin both halves on a real Mac: the file system treats the
+        // two spellings as one directory, and so must the gate, otherwise a user
+        // who types "~/Code/repo" for a root created as "~/code/Repo" is refused.
+        var allowed = Directory.CreateDirectory(Path.Combine(_parent, "Repo")).FullName;
+        var spelledDifferently = Path.Combine(_parent, "rEPO");
+
+        Assert.True(Directory.Exists(spelledDifferently),
+            "this volume is case-sensitive, so PathScope's macOS assumption does not hold here");
+        Assert.Equal(spelledDifferently, Gate(allowed).ValidateWorkdir(spelledDifferently));
+    }
+
     [Fact]
     public void Paths_compare_the_way_the_platform_file_system_does()
     {

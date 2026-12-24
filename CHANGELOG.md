@@ -4,6 +4,18 @@ Las versiones publicadas se describen en las
 [releases de GitHub](https://github.com/JOSETRA44/jaravi/releases). Este fichero
 recoge lo que aún no se ha publicado.
 
+## Sin publicar
+
+### Integración continua
+- El CI corre también en macOS (job `macos`, runner de GitHub con Apple
+  silicon): restaura en modo bloqueado, compila, ejecuta las dos suites y
+  empaqueta la herramienta, la instala desde cero y la arranca, igual que en
+  Linux. Hasta ahora macOS solo se había razonado, no ejecutado.
+- Dos tests nuevos solo para macOS: el Scope Gate trata como el mismo
+  directorio dos rutas que solo difieren en mayúsculas (el sistema de ficheros
+  por defecto también), y un proceso en segundo plano que Jaravi no puede
+  encontrar se avisa en el log como posiblemente vivo, en vez de callarse.
+
 ## 0.13.0 — 2026-12-17
 
 ### Linux y macOS de fábrica
