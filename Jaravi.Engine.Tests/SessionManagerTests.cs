@@ -157,16 +157,28 @@ public class SessionManagerTests : IAsyncLifetime
     {
         // TimeoutSec 0 is what every caller now sends when the user set nothing.
         // Read literally it is a deadline already passed, killed on the first tick.
-        _options.DefaultTimeoutSeconds = 2;
+        const int defaultSeconds = 2;
+        _options.DefaultTimeoutSeconds = defaultSeconds;
 
         var snapshot = await _manager.SpawnAsync(Request("sleep", timeoutSec: 0));
-        await Task.Delay(1000);
-        Assert.Equal(SessionState.Running, _manager.GetSnapshot(snapshot.SessionId).State);
-
         var result = await _manager.AwaitSessionAsync(snapshot.SessionId, AwaitTimeout);
+
+        // Dies by the hard timeout, with the resolved default in its evidence...
+        Assert.False(result.TimedOut);
         Assert.Equal(SessionState.Killed, result.Snapshot.State);
         Assert.Contains(_logStore.Read(snapshot.SessionId, new LogQuery { MaxLines = 50 }),
-            e => e.Text.Contains("hard timeout after 2s"));
+            e => e.Text.Contains($"hard timeout after {defaultSeconds}s"));
+
+        // ...and only after living the full default. "Still Running after a
+        // fixed sleep" raced the deadline on a slow runner. This is a lower
+        // bound only: the await returns once the watchdog has moved the session
+        // to Killed, which it does only after the deadline, so a slow runner
+        // makes `lived` longer, never shorter. A session cut short (deadline
+        // read as 0, the pre-fix behaviour) is killed on the first 200 ms tick
+        // and falls about 2 s below the bound.
+        var lived = DateTimeOffset.UtcNow - result.Snapshot.StartedAt!.Value;
+        Assert.True(lived >= TimeSpan.FromSeconds(defaultSeconds),
+            $"killed after {lived.TotalSeconds:F2}s, before the {defaultSeconds}s default");
     }
 
     [Fact]
