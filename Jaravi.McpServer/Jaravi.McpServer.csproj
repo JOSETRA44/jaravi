@@ -71,10 +71,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.0.0-preview.1" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.1" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="10.2.3" />
     <!-- Security floor, not a feature dependency: the MCP SDK's AI abstractions
-         pull System.Text.Json 10.0.6 into this net8.0 tool, and 10.0.0–10.0.15
+         pull System.Text.Json 10.0.13 into this net8.0 tool (still true with
+         ModelContextProtocol 2.4.1, via Microsoft.Extensions.AI.Abstractions
+         10.11.0), and 10.0.0–10.0.15
          are flagged by GHSA-jhxf-6qff-p2jg and GHSA-mr7c-36pq-2g89 (DoS).
          Remove once the SDK itself depends on a patched version. -->
     <PackageReference Include="System.Text.Json" Version="10.0.16" />
