@@ -26,7 +26,26 @@ recoge lo que aún no se ha publicado.
   por defecto también), y un proceso en segundo plano que Jaravi no puede
   encontrar se avisa en el log como posiblemente vivo, en vez de callarse.
 
+### Diagnóstico y skill
+- `doctor` pone una línea `Fix:` con el comando o el archivo y la clave exactos
+  bajo cada problema o aviso, y `doctor --json` añade `findings` (`code`,
+  `severity`, `subject`, `message`, `fix`), `warnings` y un `fix` por perfil.
+  Los campos existentes y los códigos de salida no cambian: solo los hallazgos
+  `problem` (registro ausente o inválido, directorio fuera del Scope Gate)
+  hacen que salga con 1.
+- La skill `jaravi-orchestrator` empieza por un enrutador según la intención,
+  sigue con un bucle de trabajo que dice cuándo parar y preguntar, y fija un
+  contrato numerado (C1–C12) cuyas citas comprueba `SkillContractTests`. Se
+  corrigen dos datos obsoletos: `workdir` no es obligatorio, y la lista de
+  clientes registrables es la de `jaravi-mcp install`.
+
 ### Correcciones
+- `doctor --json` con un `agents.json` que no es JSON válido ya devuelve el
+  informe, con el hallazgo `agents-file-invalid` y su arreglo. Antes salía con
+  1 dejando la salida estándar vacía y una sola línea en stderr.
+- `doctor` ya no propone `install --refresh-agents` cuando el registro en uso
+  viene de `JARAVI_AGENTS` o del directorio de trabajo: ese comando reescribe la
+  copia de usuario, y la diferencia seguía ahí después de ejecutarlo.
 - Cancelar una llamada desde un cliente MCP ya detiene al sub-agente también en
   el camino por defecto (cliente → `jaravi-mcp` por stdio → hub). El hub atiende
   cada petición HTTP por separado, así que el `notifications/cancelled` que el

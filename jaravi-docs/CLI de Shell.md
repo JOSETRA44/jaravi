@@ -53,6 +53,28 @@ sub-agente seguía corriendo huérfano; lo demuestra
 > arreglar una instalación rota no pueden exigir una instalación sana. Ver
 > [[Autoconfiguracion]].
 
+### `doctor`: cada hallazgo trae su arreglo
+
+`doctor` no instala nada, no registra clientes y no lanza agentes; solo crea la
+carpeta de configuración la primera vez. Cada problema o aviso que encuentra
+lleva debajo una línea `Fix:` con el comando o el archivo y la clave exactos, y
+`--json` devuelve lo mismo en `findings` (`code`, `severity`, `subject`,
+`message`, `fix`), más un `fix` por perfil. Los campos que ya existían no
+cambian.
+
+| `code` | severidad |
+|---|---|
+| `agents-file-missing`, `agents-file-invalid`, `cwd-outside-scope` | `problem`: doctor sale con `1` |
+| `profile-cannot-start`, `agents-drift`, `client-not-registered` | `warning`: no cambia el código de salida |
+
+Antes, un `agents.json` con JSON inválido cortaba el informe: una línea en
+stderr y, con `--json`, la salida estándar vacía. Ahora es un hallazgo
+`agents-file-invalid` y el resto del informe sigue. El arreglo de
+`agents-drift` depende de dónde salió el registro: `install --refresh-agents`
+solo se propone para la copia de usuario, que es el único archivo que
+reescribe. Para un registro de `JARAVI_AGENTS` o del directorio de trabajo,
+doctor dice qué fusionar a mano. Lo fijan `DoctorFixTests`.
+
 ### Encadenar sin leer el intermedio (v0.11.0)
 
 Las instrucciones MCP llevan desde v0.8.0 diciéndole al agente que encadene con

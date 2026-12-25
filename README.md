@@ -382,7 +382,15 @@ que no puede, explica por qué: el comando no está en el `PATH`, la ruta no
 existe, o el intérprete (`node`) está pero el script que ejecutaría no. También
 dice qué `agents.json` está en uso. Si tu copia se creó con una versión anterior
 y sus perfiles difieren de los de fábrica, `doctor` lo detecta y propone
-`jaravi-mcp install --refresh-agents`, que guarda tu fichero como `.bak`.
+`jaravi-mcp install --refresh-agents`, que guarda tu fichero como `.bak`. Esa
+propuesta solo aparece para tu copia de usuario; si el registro viene de
+`JARAVI_AGENTS` o del directorio de trabajo, `doctor` te dice qué fusionar.
+
+Cada problema o aviso de `doctor` lleva debajo una línea `Fix:` con el comando
+o el archivo y la clave exactos, y `doctor --json` devuelve lo mismo en
+`findings` (`code`, `severity`, `subject`, `message`, `fix`). Solo los hallazgos
+`problem` hacen que salga con `1`; los `warning` (un CLI que no tienes, un
+cliente sin registrar, un registro distinto del de fábrica) no.
 
 ### Añadir uno nuevo
 
@@ -579,8 +587,13 @@ El sitio público (`docs/`) se construye aparte; ver `docs/site/README.md`.
 
 ### La skill del orquestador
 
-`.claude/skills/jaravi-orchestrator` enseña al agente jefe la doctrina de
-hacer-vs-delegar. Se distribuye por el store universal `~/.agents/skills/`:
+`.claude/skills/jaravi-orchestrator` es lo primero que lee el agente jefe:
+empieza por un enrutador según lo que quiere hacer (diagnosticar, delegar,
+paralelizar, encadenar, montar un equipo), sigue con un bucle de trabajo que
+dice cuándo parar y preguntar al usuario, y fija un contrato numerado de reglas
+(C1–C12). Cada regla cita la tool, el comando, el test o el código que la hace
+cierta, y `SkillContractTests` falla si alguna cita deja de existir. Se
+distribuye por el store universal `~/.agents/skills/`:
 
 ```bash
 npx skills add JOSETRA44/jaravi@jaravi-orchestrator -g -y

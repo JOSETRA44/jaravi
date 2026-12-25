@@ -53,7 +53,7 @@ public static class CliRunner
         };
     }
 
-    private static readonly string[] Verbs =
+    internal static readonly string[] Verbs =
         ["agents", "run", "spawn", "sessions", "status", "logs", "await", "kill", "doctor",
          "install", "uninstall", "team", "hook"];
 
@@ -469,6 +469,14 @@ public static class CliRunner
     {
         var report = new StringBuilder();
         var problems = 0;
+        var findings = new List<DoctorFinding>();
+        // Every finding is reported where it is found, with its Fix: line right under it.
+        void Found(DoctorFinding finding, string indent)
+        {
+            findings.Add(finding);
+            if (finding.Severity == DoctorFinding.Problem) problems++;
+            report.AppendLine($"{indent}Fix: {finding.Fix}");
+        }
 
         report.AppendLine($"jaravi-mcp {CommandLine.Version}");
         report.AppendLine($"  executable    {Environment.ProcessPath}");
@@ -487,25 +495,46 @@ public static class CliRunner
         catch (JaraviException ex)
         {
             report.AppendLine($"  agents.json   MISSING — {ex.Message}");
-            problems++;
+            Found(new DoctorFinding("agents-file-missing", DoctorFinding.Problem, "agents.json", ex.Message,
+                DoctorFixes.AgentsFileMissing()), "                ");
         }
 
+        var cwd = Directory.GetCurrentDirectory();
+        var agentsSource = agentsFile is null
+            ? DoctorFixes.AgentsSource.Other
+            : DoctorFixes.SourceOf(agentsFile, JaraviConfig.UserConfigDir, cwd, JaraviConfig.PackageAgentsFile);
+
+        // A registry that does not parse used to abort doctor with one line on
+        // stderr — and nothing at all on stdout under --json, which is exactly the
+        // moment a caller most needs the report. It is a problem to report, not a crash.
         IReadOnlyList<AgentProfile> profiles = [];
+        var agentsReadable = false;
         if (agentsFile is not null)
         {
-            await using var local = new InProcessJaraviClient(engineOptions, agentsFile);
-            profiles = await local.ListAgentsAsync(ct);
+            try
+            {
+                await using var local = new InProcessJaraviClient(engineOptions, agentsFile);
+                profiles = await local.ListAgentsAsync(ct);
+                agentsReadable = true;
+            }
+            catch (JaraviException ex)
+            {
+                report.AppendLine($"                INVALID — {ex.Message}");
+                Found(new DoctorFinding("agents-file-invalid", DoctorFinding.Problem, agentsFile, ex.Message,
+                    DoctorFixes.AgentsFileInvalid(agentsFile, agentsSource, JaraviConfig.PackageAgentsFile)), "                ");
+            }
         }
 
         report.AppendLine($"  scope gate    {string.Join("; ", engineOptions.AllowedRoots)}");
-        var cwd = Directory.GetCurrentDirectory();
         if (!engineOptions.AllowedRoots.Any(root => JaraviClientFactory.Covers(root, cwd)))
         {
+            var appSettings = Path.Combine(JaraviConfig.UserConfigDir, "appsettings.json");
             report.AppendLine("                WARNING: this directory is outside every allowed root,"
                 + " so spawns here are rejected.");
-            report.AppendLine("                Add it to Engine:AllowedRoots in "
-                + Path.Combine(JaraviConfig.UserConfigDir, "appsettings.json"));
-            problems++;
+            report.AppendLine("                Add it to Engine:AllowedRoots in " + appSettings);
+            Found(new DoctorFinding("cwd-outside-scope", DoctorFinding.Problem, cwd,
+                "This directory is outside every allowed root, so spawns here are rejected.",
+                DoctorFixes.OutsideScope(cwd, appSettings, engineOptions.AllowedRoots)), "                ");
         }
 
         var instances = JaraviClientFactory.RankInstances(cwd);
@@ -517,12 +546,23 @@ public static class CliRunner
         report.AppendLine($"{Environment.NewLine}agent profiles ({profiles.Count})");
         var missing = 0;
         var launchProblems = profiles.ToDictionary(p => p.Id, MissingLaunchTarget, StringComparer.OrdinalIgnoreCase);
+        var profileFixes = profiles.ToDictionary(p => p.Id,
+            p => launchProblems[p.Id] is null
+                ? null
+                : DoctorFixes.ProfileCannotStart(new AgentProfileView(p.Id, p.Command, MissingScript(p)),
+                    agentsFile ?? "agents.json", ProfilePlatforms.Current),
+            StringComparer.OrdinalIgnoreCase);
         foreach (var profile in profiles)
         {
             var problem = launchProblems[profile.Id];
             if (problem is not null) missing++;
             report.AppendLine($"  {(problem is null ? "ok  " : "MISS")}  {profile.Id,-16} {profile.Command}");
-            if (problem is not null) report.AppendLine($"        {problem}");
+            if (problem is not null)
+            {
+                report.AppendLine($"        {problem}");
+                Found(new DoctorFinding("profile-cannot-start", DoctorFinding.Warning, profile.Id, problem,
+                    profileFixes[profile.Id]!), "        ");
+            }
         }
         // Deliberately NOT counted as a problem: a sub-agent CLI you never installed
         // means fewer agents to delegate to, not a broken Jaravi. Exit 1 is reserved
@@ -538,7 +578,7 @@ public static class CliRunner
         // profile fix ever shipped is invisible to anyone who already ran Jaravi.
         // Saying so is the whole fix: the file is theirs, and overwriting it behind
         // their back would be worse than leaving it stale.
-        var drift = agentsFile is null
+        var drift = agentsFile is null || !agentsReadable
             ? new JaraviConfig.AgentDrift([], [])
             : JaraviConfig.CompareAgents(agentsFile, JaraviConfig.PackageAgentsFile);
         if (drift.Any)
@@ -548,8 +588,13 @@ public static class CliRunner
             if (drift.Divergent.Count > 0)
                 report.AppendLine($"  these differ from the shipped version: {string.Join(", ", drift.Divergent)}"
                     + " (yours may be a deliberate edit, or a profile fixed upstream after you seeded it)");
-            report.AppendLine("  Take the shipped registry with: jaravi-mcp install --refresh-agents"
-                + " (your current file is kept as agents.json.jaravi.bak)");
+            // The old one-size remedy, kept verbatim for the user copy it is right for.
+            if (agentsSource == DoctorFixes.AgentsSource.UserCopy)
+                report.AppendLine("  Take the shipped registry with: jaravi-mcp install --refresh-agents"
+                    + " (your current file is kept as agents.json.jaravi.bak)");
+            Found(new DoctorFinding("agents-drift", DoctorFinding.Warning, agentsFile!,
+                $"Missing shipped profiles: [{string.Join(", ", drift.Missing)}]; differing: [{string.Join(", ", drift.Divergent)}].",
+                DoctorFixes.Drift(agentsFile!, agentsSource, JaraviConfig.PackageAgentsFile)), "  ");
         }
 
         // Which MCP clients live on this machine, where each keeps its registry,
@@ -563,6 +608,10 @@ public static class CliRunner
             report.AppendLine($"  {(client.Installed ? "ok  " : "--  ")}  {client.Id,-10}"
                 + $" {(client.Installed ? client.Registered ? "registered" : "NOT registered" : "not installed"),-14}"
                 + $" {client.ConfigPath}");
+            if (client.Installed && !client.Registered)
+                Found(new DoctorFinding("client-not-registered", DoctorFinding.Warning, client.Id,
+                    $"{client.Id} is installed but its MCP config ({client.ConfigPath}) does not list Jaravi.",
+                    DoctorFixes.ClientNotRegistered(client.Id)), "        ");
         }
 
         var unregistered = clients.Count(c => c.Installed && !c.Registered);
@@ -572,6 +621,13 @@ public static class CliRunner
             : "  Every installed client has Jaravi registered.");
         report.AppendLine("  MCP config is read only at client startup, so restart a client after registering it.");
         report.AppendLine("  No restart needed for the shell CLI: jaravi-mcp run --agent <id> --task \"...\"");
+
+        var warnings = findings.Count(f => f.Severity == DoctorFinding.Warning);
+        report.AppendLine();
+        report.AppendLine(findings.Count == 0
+            ? "summary: no problems, no warnings."
+            : $"summary: {problems} problem(s), {warnings} warning(s); each has a Fix: line above."
+              + (problems > 0 ? " Problems make doctor exit 1; warnings do not." : ""));
 
         if (args.Has("json"))
         {
@@ -590,12 +646,15 @@ public static class CliRunner
                     p.Command,
                     installed = launchProblems[p.Id] is null,
                     problem = launchProblems[p.Id],
+                    fix = profileFixes[p.Id],
                 }),
                 uninstalledProfiles = missing,
                 agentsMissingFromUserCopy = drift.Missing,
                 agentsDivergentFromPackage = drift.Divergent,
                 clients,
                 problems,
+                warnings,
+                findings,
             });
         }
         else
@@ -800,6 +859,15 @@ public static class CliRunner
     /// "ok" by doctor, every one of them unlaunchable. So an absolute path in the
     /// first argument (the script an interpreter would run) has to exist too.
     /// </summary>
+    /// <summary>The interpreter script a profile names that is not on disk, or null.</summary>
+    private static string? MissingScript(AgentProfile profile)
+    {
+        var script = profile.Args.Count > 0 ? profile.Args[0] : null;
+        return IsOnPath(profile.Command) && script is not null && Path.IsPathFullyQualified(script) && !Path.Exists(script)
+            ? script
+            : null;
+    }
+
     internal static string? MissingLaunchTarget(AgentProfile profile)
     {
         if (!IsOnPath(profile.Command))
